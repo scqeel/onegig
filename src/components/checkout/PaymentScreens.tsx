@@ -157,7 +157,7 @@ export function PaymentOtp({
 }
 
 export function PaymentFailed({
-  title = "Payment Failed",
+  title,
   message,
   networkCode,
   onPayOnline,
@@ -169,19 +169,25 @@ export function PaymentFailed({
   onPayOnline?: () => void;
   onRetry: () => void;
 }) {
+  const isDeliveryError = Boolean(
+    message && /provider|delivery|fulfillment|exhausted/i.test(message)
+  );
+  const resolvedTitle = title ?? (isDeliveryError ? "Delivery Failed" : "Payment Failed");
+  const showPayOnline = Boolean(onPayOnline && !isDeliveryError);
+
   return (
     <div className={cn(SCREEN, "space-y-5 py-4 text-center")}>
       <StatusIcon tone="rose"><XCircle className="h-7 w-7" /></StatusIcon>
       <div>
-        <h3 className="text-xl font-bold text-foreground">{title}</h3>
+        <h3 className="text-xl font-bold text-foreground">{resolvedTitle}</h3>
         <p className="mt-1 text-sm text-muted-foreground">{message || "We couldn't complete this payment. Please try again."}</p>
       </div>
 
-      {networkCode && <ApprovalHelp networkCode={networkCode} />}
+      {networkCode && !isDeliveryError && <ApprovalHelp networkCode={networkCode} />}
 
       <div className="space-y-2.5">
         <Button onClick={onRetry} className="h-12 w-full rounded-xl font-bold">Try Again</Button>
-        {onPayOnline && (
+        {showPayOnline && (
           <Button onClick={onPayOnline} variant="outline" className="h-12 w-full gap-2 rounded-xl font-bold">
             <CreditCard className="h-4 w-4" /> Pay via Secure Web Page
           </Button>

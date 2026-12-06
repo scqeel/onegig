@@ -351,6 +351,7 @@ export function BuyDataFlow({
       if (error || !data?.ok) {
         const errPayload = data?.error || error?.message || "Wallet payment failed";
         const errMsg = typeof errPayload === "object" ? JSON.stringify(errPayload) : errPayload;
+        window.dispatchEvent(new Event('wallet-updated'));
         setErrorMsg(errMsg);
         setPhase("error");
         return;
@@ -594,7 +595,7 @@ export function BuyDataFlow({
       <PaymentFailed
         message={errorMsg}
         networkCode={payWithWallet ? null : momoNetwork}
-        onPayOnline={payWithRedirect}
+        onPayOnline={payWithWallet ? undefined : payWithRedirect}
         onRetry={() => setPhase("select")}
       />
     );

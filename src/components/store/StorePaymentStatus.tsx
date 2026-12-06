@@ -70,7 +70,7 @@ export function StorePaymentStatus({
 
         {phase === "error" && (
           <div className="rounded-2xl border border-border bg-card p-5 shadow-soft">
-            <PaymentFailed message={errorMsg} networkCode={paidWithWallet ? null : momoNetwork} onPayOnline={onPayWithRedirect} onRetry={onCancel} />
+            <PaymentFailed message={errorMsg} networkCode={paidWithWallet ? null : momoNetwork} onPayOnline={paidWithWallet ? undefined : onPayWithRedirect} onRetry={onCancel} />
           </div>
         )}
 

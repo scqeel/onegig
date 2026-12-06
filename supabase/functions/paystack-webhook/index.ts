@@ -1,4 +1,5 @@
 import { getPaystackSecretKey } from "../_shared/settings.ts";
+import { verifyHmacSignature } from "../_shared/webhookAuth.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -11,8 +12,6 @@ const json = (body: unknown, status = 200) =>
     headers: { ...corsHeaders, "Content-Type": "application/json" },
   });
 
-const toHex = (bytes: Uint8Array) => Array.from(bytes).map((b) => b.toString(16).padStart(2, "0")).join("");
-
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
@@ -24,18 +23,7 @@ Deno.serve(async (req) => {
     const signature = req.headers.get("x-paystack-signature") ?? "";
     const raw = await req.text();
 
-    const key = await crypto.subtle.importKey(
-      "raw",
-      new TextEncoder().encode(paystackSecret),
-      { name: "HMAC", hash: "SHA-512" },
-      false,
-      ["sign"]
-    );
-
-    const hashBuffer = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(raw));
-    const expected = toHex(new Uint8Array(hashBuffer));
-
-    if (!signature || signature !== expected) {
+    if (!(await verifyHmacSignature("SHA-512", paystackSecret, raw, signature))) {
       return json({ error: "Invalid signature" }, 401);
     }
 

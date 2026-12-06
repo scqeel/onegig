@@ -1,6 +1,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { sendSMS } from "../_shared/sms.ts";
 import { sendWebPushNotification } from "../_shared/push.ts";
+import { verifySharedToken } from "../_shared/webhookAuth.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -16,6 +17,14 @@ const json = (body: unknown, status = 200) =>
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
+
+  // DataHub doesn't sign its webhooks, so the URL registered with it carries a secret token.
+  // This event can refund a wallet, so a request without the token is never trusted.
+  const providedToken = new URL(req.url).searchParams.get("token");
+  if (!verifySharedToken(Deno.env.get("DATAHUB_WEBHOOK_TOKEN"), providedToken)) {
+    console.error("DataHub webhook rejected: missing or invalid token");
+    return json({ error: "Unauthorized" }, 401);
+  }
 
   try {
     const supabaseUrl = Deno.env.get("SUPABASE_URL")!;

@@ -1,6 +1,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { sendSMS } from "../_shared/sms.ts";
 import { sendWebPushNotification } from "../_shared/push.ts";
+import { verifyHmacSignature } from "../_shared/webhookAuth.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -12,8 +13,6 @@ const json = (body: unknown, status = 200) =>
     status,
     headers: { ...corsHeaders, "Content-Type": "application/json" },
   });
-
-const toHex = (bytes: Uint8Array) => Array.from(bytes).map((b) => b.toString(16).padStart(2, "0")).join("");
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
@@ -39,24 +38,10 @@ Deno.serve(async (req) => {
     const rawBody = await req.text();
     const signature = req.headers.get("x-swift-signature") || req.headers.get("X-Swift-Signature") || "";
 
-    // Verify webhook signature (HMAC-SHA256)
-    if (signature && PROVIDER_API_KEY) {
-      const keyBytes = new TextEncoder().encode(PROVIDER_API_KEY);
-      const dataBytes = new TextEncoder().encode(rawBody);
-      const key = await crypto.subtle.importKey(
-        "raw",
-        keyBytes,
-        { name: "HMAC", hash: "SHA-256" },
-        false,
-        ["sign"]
-      );
-      const hashBuffer = await crypto.subtle.sign("HMAC", key, dataBytes);
-      const expectedSignature = toHex(new Uint8Array(hashBuffer));
-
-      if (signature !== expectedSignature) {
-        console.error("Signature verification failed", { signature, expectedSignature });
-        return json({ error: "Invalid signature" }, 401);
-      }
+    // This event can mark orders delivered or refund a wallet, so an unsigned request is never trusted.
+    if (!(await verifyHmacSignature("SHA-256", PROVIDER_API_KEY, rawBody, signature))) {
+      console.error("SwiftData webhook rejected: missing or invalid signature");
+      return json({ error: "Invalid signature" }, 401);
     }
 
     const event = JSON.parse(rawBody);

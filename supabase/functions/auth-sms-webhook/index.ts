@@ -1,6 +1,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { sendSMS } from "../_shared/sms.ts";
 import { sendWebPushNotification } from "../_shared/push.ts";
+import { verifyStandardWebhook } from "../_shared/webhookAuth.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -18,24 +19,44 @@ Deno.serve(async (req) => {
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
 
   try {
-    const body = await req.json();
-    console.log("SMS Hook Payload:", JSON.stringify(body, null, 2));
-    
+    const rawBody = await req.text();
+
+    // Enforced as soon as SEND_SMS_HOOK_SECRET is set. It can't be required before that,
+    // because rejecting Supabase's own calls would stop every login code from sending.
+    const hookSecret = Deno.env.get("SEND_SMS_HOOK_SECRET");
+    if (hookSecret) {
+      const verified = await verifyStandardWebhook({
+        secret: hookSecret,
+        id: req.headers.get("webhook-id"),
+        timestamp: req.headers.get("webhook-timestamp"),
+        signatureHeader: req.headers.get("webhook-signature"),
+        body: rawBody,
+      });
+      if (!verified) {
+        console.error("SMS hook rejected: missing or invalid signature");
+        return json({ error: "Invalid signature" }, 401);
+      }
+    } else {
+      console.warn("SEND_SMS_HOOK_SECRET is not set: SMS hook requests are not being authenticated");
+    }
+
+    const body = JSON.parse(rawBody);
+
     // For updateUser, the unconfirmed phone number is in new_phone
     const phone = body?.phone || body?.new_phone || body?.user?.new_phone || body?.user?.phone_change || body?.user?.phone;
-    const token = body?.token || body?.sms?.otp;
-    const messagePayload = body?.message || body?.sms?.message;
+    const token = String(body?.token || body?.sms?.otp || "");
 
     if (!phone) {
-      console.error("Missing phone number. Payload was:", body);
+      console.error("SMS hook rejected: missing phone number");
       return json({ error: "Missing phone number" }, 400);
     }
-    
-    if (!token) {
+
+    if (!/^\d{4,10}$/.test(token)) {
       return json({ error: "Missing OTP token" }, 400);
     }
 
-    const message = messagePayload || `Your OneGig login code is ${token}. Do not share this with anyone.`;
+    // The wording is fixed here so this endpoint can't be used to send arbitrary texts.
+    const message = `Your OneGig login code is ${token}. Do not share this with anyone.`;
 
     const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
     const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;

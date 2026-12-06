@@ -752,7 +752,11 @@ Deno.serve(async (req) => {
       return json(data);
 
     } else if (action === "register_webhook") {
-      const webhookUrl = body.webhook_url || `${supabaseUrl.replace(/\/$/, "")}/functions/v1/datahub-webhook`;
+      const webhookToken = Deno.env.get("DATAHUB_WEBHOOK_TOKEN");
+      if (!body.webhook_url && !webhookToken) {
+        return json({ success: false, error: "Set the DATAHUB_WEBHOOK_TOKEN secret before registering the webhook" }, 200);
+      }
+      const webhookUrl = body.webhook_url || `${supabaseUrl.replace(/\/$/, "")}/functions/v1/datahub-webhook?token=${encodeURIComponent(webhookToken!)}`;
       const registerUrl = `${PROVIDER_BASE_URL.replace(/\/$/, "")}/webhook`;
       const regRes = await fetch(registerUrl, {
         method: "POST",

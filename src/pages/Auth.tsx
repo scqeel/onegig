@@ -23,9 +23,37 @@ export default function AuthPage() {
   const { data: settings } = useSettings();
 
   const from = (loc.state as { from?: string } | null)?.from;
+  const rawRedirect = searchParams.get("redirect");
+  const safeRedirectParam =
+    rawRedirect && rawRedirect.startsWith("/") && !rawRedirect.startsWith("//") ? rawRedirect : null;
   const tabParam = searchParams.get("tab");
   const intent = searchParams.get("intent");
   const refParam = searchParams.get("ref");
+
+  useEffect(() => {
+    if (safeRedirectParam) {
+      try {
+        sessionStorage.setItem("post_auth_redirect", safeRedirectParam);
+      } catch {
+        // Ignore storage errors
+      }
+    }
+  }, [safeRedirectParam]);
+
+  const getPostAuthRedirect = (fallback: string) => {
+    if (from) return from;
+    if (safeRedirectParam) return safeRedirectParam;
+    try {
+      const saved = sessionStorage.getItem("post_auth_redirect");
+      if (saved && saved.startsWith("/") && !saved.startsWith("//")) {
+        sessionStorage.removeItem("post_auth_redirect");
+        return saved;
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    return fallback;
+  };
 
   useEffect(() => {
     if (refParam) {
@@ -64,7 +92,11 @@ export default function AuthPage() {
   const storeName = parentAgent?.store_name || "Data Platform";
 
   const isSignUp = tabParam === "signup" || intent === "agent";
-  const switchTo = (t: "signin" | "signup") => setSearchParams({ tab: t }, { replace: true });
+  const switchTo = (t: "signin" | "signup") => {
+    const next: Record<string, string> = { tab: t };
+    if (safeRedirectParam) next.redirect = safeRedirectParam;
+    setSearchParams(next, { replace: true });
+  };
 
   const [accountType, setAccountType] = useState<"customer" | "agent">(intent === "agent" ? "agent" : "customer");
   const [busy, setBusy] = useState(false);
@@ -133,10 +165,12 @@ export default function AuthPage() {
         const isOtpRequired = settings?.sms_otp_enabled ?? true;
 
         if (hasVerifiedPhone || isLegacyUser || !isOtpRequired) {
-          nav(from || "/dashboard", { replace: true });
+          nav(getPostAuthRedirect("/dashboard"), { replace: true });
         } else if (!isSignUp) {
           // If they are on the signin tab but have no verified phone, switch them to signup to complete verification
-          setSearchParams({ tab: "signup", intent: intent || "customer" }, { replace: true });
+          const next: Record<string, string> = { tab: "signup", intent: intent || "customer" };
+          if (safeRedirectParam) next.redirect = safeRedirectParam;
+          setSearchParams(next, { replace: true });
         }
       }
     };
@@ -293,7 +327,7 @@ export default function AuthPage() {
           }
         }
         toast({ title: "Account created", description: "Welcome to OneGig!" });
-        nav(accountType === "agent" ? "/dashboard/agent" : "/dashboard/customer", { replace: true });
+        nav(getPostAuthRedirect(accountType === "agent" ? "/dashboard/agent" : "/dashboard/customer"), { replace: true });
       }
       return;
     } catch (e: unknown) {

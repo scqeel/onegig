@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useParams, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
 import {
   Bell,
   BellRing,
@@ -11,13 +11,17 @@ import {
   Flame,
   Globe,
   Loader2,
+  LogIn,
+  MessageSquare,
   Mic,
   MicOff,
   Pencil,
   RotateCcw,
   Share2,
+  ShieldCheck,
   Sprout,
   Trophy,
+  UserPlus,
   Users,
   Zap,
 } from "lucide-react";
@@ -267,8 +271,9 @@ function resolveInitialTab(params: URLSearchParams): LobbyTab {
 }
 
 export default function SparGamePage() {
-  const { user, profile } = useAuth();
+  const { user, profile, loading: authLoading } = useAuth();
   const { toast } = useToast();
+  const location = useLocation();
   const { code: routeRoomCode } = useParams<{ code?: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -315,16 +320,19 @@ export default function SparGamePage() {
   const [joiningFromLink, setJoiningFromLink] = useState<string | null>(null);
   const [inviterBanner, setInviterBanner] = useState<{ key: string; name: string; added?: boolean } | null>(null);
   const [floatingBubble, setFloatingBubble] = useState<{ sender: string; text: string; isReaction?: boolean } | null>(null);
+  const [chatUnreadCount, setChatUnreadCount] = useState(0);
   const floatingBubbleTimerRef = useRef<number | null>(null);
+  const chatAsideRef = useRef<HTMLElement | null>(null);
 
   const openMic = useSparOpenMic({
-    roomId: activeRoom?.id ?? null,
+    roomId: user ? activeRoom?.id ?? null : null,
     playerKey: identity.playerKey,
     playerName,
     speakerMuted: muted,
   });
 
   const handleLatestChatMessage = useCallback((msg: SparRoomMessageRow) => {
+    setChatUnreadCount((c) => c + 1);
     const label = msg.kind === "voice" ? "🎙 Sent a voice note" : msg.body || "";
     if (!label) return;
     setFloatingBubble({
@@ -335,6 +343,19 @@ export default function SparGamePage() {
     if (floatingBubbleTimerRef.current) window.clearTimeout(floatingBubbleTimerRef.current);
     floatingBubbleTimerRef.current = window.setTimeout(() => setFloatingBubble(null), 4500);
   }, []);
+
+  const handleFocusTableChat = useCallback(() => {
+    setChatUnreadCount(0);
+    chatAsideRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    const input = chatAsideRef.current?.querySelector("input");
+    if (input instanceof HTMLInputElement) {
+      window.setTimeout(() => input.focus(), 250);
+    }
+  }, []);
+
+  useEffect(() => {
+    setChatUnreadCount(0);
+  }, [activeRoom?.id]);
 
   useEffect(() => {
     return () => {
@@ -452,7 +473,7 @@ export default function SparGamePage() {
     const inviteKey = (searchParams.get("invite") || "").trim();
     const inviteFromName = (searchParams.get("from") || "").trim().slice(0, 24);
 
-    if (activeRoom) return;
+    if (authLoading || !user || activeRoom) return;
 
     if (watchCode) {
       const token = `watch:${watchCode}`;
@@ -599,7 +620,7 @@ export default function SparGamePage() {
         }
       })();
     }
-  }, [activeRoom, beginHandPresentation, identity.playerKey, playerName, routeRoomCode, searchParams, setSearchParams, syncStageForExistingRoom, toast]);
+  }, [activeRoom, authLoading, beginHandPresentation, identity.playerKey, playerName, routeRoomCode, searchParams, setSearchParams, syncStageForExistingRoom, toast, user]);
 
   const handleInteractiveShuffle = async () => {
     if (dealStage !== "readyToDeal") return;
@@ -1386,6 +1407,14 @@ export default function SparGamePage() {
     { id: "7-clubs", suit: "clubs", rank: 7 },
   ];
 
+  const returnPath = `${location.pathname}${location.search}`;
+  const signInUrl = `/auth?redirect=${encodeURIComponent(returnPath)}`;
+  const signUpUrl = `/auth?tab=signup&redirect=${encodeURIComponent(returnPath)}`;
+  const gateRoomCode = (searchParams.get("room") || routeRoomCode || "").trim().toUpperCase();
+  const gateWatchCode = (searchParams.get("watch") || "").trim().toUpperCase();
+  const gateInviteFrom = (searchParams.get("from") || "").trim();
+  const gateTab = (searchParams.get("tab") || "").toLowerCase();
+
   return (
     <PublicLayout
       active="play"
@@ -1411,8 +1440,90 @@ export default function SparGamePage() {
         </div>
       }
     >
-      {/* ── Waiting Room Screen (Friends, Online Matchmaking, or Pre-Match Spectator) ── */}
-      {activeRoom && activeRoom.status === "waiting" ? (
+      {/* ── Sign-In Gate: Users must sign in for verified participation, tournaments, prizes, Open Mic & Friends ── */}
+      {authLoading ? (
+        <div className="mx-auto flex max-w-md flex-col items-center justify-center gap-3 rounded-2xl border border-border bg-card px-6 py-16 text-center shadow-soft">
+          <Loader2 className="h-7 w-7 animate-spin text-primary" />
+          <p className="text-sm font-semibold text-muted-foreground">Loading Spar playground…</p>
+        </div>
+      ) : !user ? (
+        <div className="mx-auto w-full max-w-xl pb-24 lg:pb-6">
+          <section className="overflow-hidden rounded-3xl border border-border bg-card shadow-xl">
+            <div
+              className="relative px-5 py-7 text-center text-white sm:px-8"
+              style={{
+                backgroundImage:
+                  "radial-gradient(ellipse at 50% 40%, #2e8b44 0%, #1e6f35 55%, #14532d 100%)",
+              }}
+            >
+              <div className="mx-auto mb-4 flex items-center justify-center -space-x-3">
+                {previewCards.map((c, idx) => (
+                  <div
+                    key={c.id}
+                    style={{ transform: `rotate(${(idx - 1.5) * 8}deg)` }}
+                    className="drop-shadow-lg"
+                  >
+                    <SparPlayingCard card={c} size="small" />
+                  </div>
+                ))}
+              </div>
+
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-black/30 px-3 py-1 text-[11px] font-bold text-amber-200">
+                <ShieldCheck className="h-3.5 w-3.5 text-emerald-300" />
+                OneGig Verified Spar Arena
+              </span>
+
+              <h2 className="mt-3 text-xl font-black tracking-tight sm:text-2xl">
+                {gateRoomCode
+                  ? `Sign in to join Room ${gateRoomCode}`
+                  : gateWatchCode
+                    ? `Sign in to watch Room ${gateWatchCode} live`
+                    : gateInviteFrom
+                      ? `${gateInviteFrom} invited you to Play Spar!`
+                      : gateTab === "tournaments"
+                        ? "Sign in to Enter Spar Tournaments"
+                        : "Sign in to Play Spar & Win Prizes"}
+              </h2>
+              <p className="mx-auto mt-1.5 max-w-md text-xs text-emerald-100/90 sm:text-sm">
+                Sign in with your OneGig account so your tournament wins, Cash/Data prizes, ELO rating, Friends, and live Open Mic work seamlessly.
+              </p>
+            </div>
+
+            <div className="space-y-5 p-5 sm:p-7">
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                <div className="rounded-2xl border border-border bg-secondary/40 p-3 text-center">
+                  <Trophy className="mx-auto h-5 w-5 text-amber-500" />
+                  <p className="mt-1.5 text-xs font-bold text-foreground">Cash & Data Prizes</p>
+                  <p className="mt-0.5 text-[11px] text-muted-foreground">Instant wallet credit or bundle delivery</p>
+                </div>
+                <div className="rounded-2xl border border-border bg-secondary/40 p-3 text-center">
+                  <Mic className="mx-auto h-5 w-5 text-emerald-500" />
+                  <p className="mt-1.5 text-xs font-bold text-foreground">Live Open Mic & Chat</p>
+                  <p className="mt-0.5 text-[11px] text-muted-foreground">Talk live during matches & spectating</p>
+                </div>
+                <div className="rounded-2xl border border-border bg-secondary/40 p-3 text-center">
+                  <MessageSquare className="mx-auto h-5 w-5 text-primary" />
+                  <p className="mt-1.5 text-xs font-bold text-foreground">Friends & Alerts</p>
+                  <p className="mt-0.5 text-[11px] text-muted-foreground">Push & SMS alerts for invites & brackets</p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                <Button asChild size="lg" className="h-12 rounded-xl text-sm font-bold">
+                  <Link to={signInUrl}>
+                    <LogIn className="mr-2 h-4 w-4" /> Sign In to Play
+                  </Link>
+                </Button>
+                <Button asChild size="lg" variant="outline" className="h-12 rounded-xl text-sm font-bold">
+                  <Link to={signUpUrl}>
+                    <UserPlus className="mr-2 h-4 w-4" /> Create Free Account
+                  </Link>
+                </Button>
+              </div>
+            </div>
+          </section>
+        </div>
+      ) : activeRoom && activeRoom.status === "waiting" ? (
         <div className="mx-auto grid w-full max-w-4xl gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
           <section className="space-y-5 rounded-2xl border border-border bg-card p-5 text-center shadow-soft sm:p-7">
             <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/10 text-primary">
@@ -1603,6 +1714,10 @@ export default function SparGamePage() {
               spectatorCount={spectatorCount}
               liveSpeakerNames={activeRoom ? openMic.liveSpeakers.map((s) => s.playerName) : []}
               floatingBubble={activeRoom ? floatingBubble : null}
+              isMicActive={Boolean(activeRoom && openMic.micActive)}
+              onToggleOpenMic={activeRoom ? openMic.toggleOpenMic : undefined}
+              onFocusChat={activeRoom ? handleFocusTableChat : undefined}
+              chatCount={chatUnreadCount}
               footerSlot={
                 activeRoom ? (
                   <div className="flex flex-wrap items-center justify-between gap-2 bg-emerald-950/95 px-3 py-2 text-white">
@@ -1679,9 +1794,9 @@ export default function SparGamePage() {
             </div>
           </div>
 
-          {/* Docked Chat Table Wrapped Directly Around the Playground */}
+          {/* Docked Chat Table Wrapped Directly Around the Playground (for Players & Spectators) */}
           {activeRoom && (
-            <aside className="min-w-0 lg:sticky lg:top-4">
+            <aside ref={chatAsideRef} className="min-w-0 lg:sticky lg:top-4">
               <SparTableChat
                 roomId={activeRoom.id}
                 senderKey={identity.playerKey}

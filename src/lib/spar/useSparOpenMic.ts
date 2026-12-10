@@ -263,6 +263,22 @@ export function useSparOpenMic({
         // Volume meter is optional; audio stream still works
       }
 
+      // Attach our new audio tracks to ANY existing peer connections (e.g. if opponent turned mic on first)
+      // and renegotiate so both players and spectators can speak and hear each other simultaneously.
+      pcsRef.current.forEach((pc, remoteKey) => {
+        const existingTrackIds = new Set(pc.getSenders().map((s) => s.track?.id).filter(Boolean));
+        stream.getAudioTracks().forEach((track) => {
+          if (!existingTrackIds.has(track.id)) {
+            try {
+              pc.addTrack(track, stream);
+            } catch {
+              // Ignore duplicate track errors
+            }
+          }
+        });
+        void createAndSendOffer(remoteKey);
+      });
+
       // Announce mic is live so everyone in the room requests/accepts our live audio stream
       sendSignal("mic_state", { micOn: true, speaking: false });
       sendSignal("mic_hello", { micOn: true });
@@ -275,7 +291,7 @@ export function useSparOpenMic({
           : err?.message || "Could not access microphone.",
       );
     }
-  }, [connecting, playerKey, playerName, roomId, sendSignal]);
+  }, [connecting, createAndSendOffer, playerKey, playerName, roomId, sendSignal]);
 
   const toggleOpenMic = useCallback(() => {
     if (micActiveRef.current) {
@@ -345,7 +361,25 @@ export function useSparOpenMic({
           if (!from || from === playerKey || to !== playerKey || !payload?.sdp) return;
           try {
             const pc = getOrCreatePeer(from);
+            // Polite glare resolution: if both sides sent offers simultaneously, higher key yields & accepts remote offer
+            if (pc.signalingState === "have-local-offer") {
+              if (playerKey < from) return;
+              await pc.setLocalDescription({ type: "rollback" });
+            }
             await pc.setRemoteDescription(new RTCSessionDescription(payload.sdp));
+            // Ensure local audio tracks are attached if our mic is active so the answer carries our audio too
+            if (localStreamRef.current) {
+              const sentIds = new Set(pc.getSenders().map((s) => s.track?.id).filter(Boolean));
+              localStreamRef.current.getAudioTracks().forEach((track) => {
+                if (!sentIds.has(track.id)) {
+                  try {
+                    pc.addTrack(track, localStreamRef.current!);
+                  } catch {
+                    // Ignore
+                  }
+                }
+              });
+            }
             const answer = await pc.createAnswer();
             await pc.setLocalDescription(answer);
             sendSignal("rtc_answer", { to: from, sdp: answer });

@@ -1,5 +1,5 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
-import { Bot, Eye, Mic, RotateCw, Shuffle, Sparkles, User, Volume2, VolumeX } from "lucide-react";
+import { Bot, Eye, MessageSquare, Mic, MicOff, RotateCw, Shuffle, Sparkles, User, Volume2, VolumeX } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import {
@@ -275,6 +275,10 @@ export function SparTable({
   spectatorCount = 0,
   liveSpeakerNames = [],
   floatingBubble = null,
+  isMicActive = false,
+  onToggleOpenMic,
+  onFocusChat,
+  chatCount = 0,
   footerSlot,
 }: {
   gameState: SparGameState;
@@ -301,6 +305,10 @@ export function SparTable({
   spectatorCount?: number;
   liveSpeakerNames?: string[];
   floatingBubble?: { sender: string; text: string; isReaction?: boolean } | null;
+  isMicActive?: boolean;
+  onToggleOpenMic?: () => void;
+  onFocusChat?: () => void;
+  chatCount?: number;
   footerSlot?: ReactNode;
 }) {
   const [followHint, setFollowHint] = useState<string | null>(null);
@@ -370,23 +378,52 @@ export function SparTable({
     <div className="w-full min-w-0 max-w-full overflow-hidden rounded-2xl border border-emerald-950/50 shadow-xl">
       <div className={cn("h-1.5", KENTE_STRIPE)} />
       <div
-        className="relative flex min-h-[520px] flex-col justify-between px-2.5 py-3.5 sm:min-h-[580px] sm:px-6 sm:py-5"
+        className="relative flex min-h-[465px] flex-col justify-between px-2.5 py-3 sm:min-h-[560px] sm:px-6 sm:py-5"
         style={{
           backgroundImage:
             "radial-gradient(ellipse at 50% 48%, #2e8b44 0%, #1e6f35 55%, #14532d 100%)",
         }}
       >
-        {/* Top Controls Strip: Hand + Mute (left), Progress (center), 60s Timer (right) */}
-        <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-white/90">
+        {/* Top Controls Strip: Hand + Open Mic + Chat + Mute (left), Progress (center), 60s Timer (right) */}
+        <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px] font-semibold text-white/90">
           <div className="flex items-center gap-1.5">
             <span className="rounded-full bg-black/25 px-2.5 py-0.5">Hand {gameState.handNumber}</span>
+            {onToggleOpenMic && (
+              <button
+                type="button"
+                onClick={onToggleOpenMic}
+                aria-label={isMicActive ? "Turn off Open Mic" : "Turn on Open Mic"}
+                title={isMicActive ? "Open Mic ON — tap to mute" : "Tap to talk live with Open Mic"}
+                className={cn(
+                  "inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-extrabold transition-all active:scale-95",
+                  isMicActive
+                    ? "bg-emerald-400 text-slate-950 shadow ring-2 ring-emerald-300/60"
+                    : "bg-black/30 text-white/90 hover:bg-black/45",
+                )}
+              >
+                {isMicActive ? <Mic className="h-3 w-3 animate-pulse" /> : <MicOff className="h-3 w-3" />}
+                <span>{isMicActive ? "Mic Live" : "Mic"}</span>
+              </button>
+            )}
+            {onFocusChat && (
+              <button
+                type="button"
+                onClick={onFocusChat}
+                aria-label="Open table chat"
+                title="Jump to Table Chat & Voice"
+                className="inline-flex items-center gap-1 rounded-full bg-black/30 px-2 py-0.5 text-[10px] font-bold text-white/90 transition-colors hover:bg-black/45"
+              >
+                <MessageSquare className="h-3 w-3 text-amber-300" />
+                <span>Chat{chatCount > 0 ? ` (${chatCount})` : ""}</span>
+              </button>
+            )}
             {spectatorCount > 0 && (
               <span className="inline-flex items-center gap-1 rounded-full bg-black/30 px-2 py-0.5 text-[10px] font-bold text-sky-200">
                 <Eye className="h-3 w-3" /> {spectatorCount}
               </span>
             )}
             {liveSpeakerNames.length > 0 && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-400/20 px-2 py-0.5 text-[10px] font-bold text-emerald-200 ring-1 ring-emerald-300/40">
+              <span className="hidden items-center gap-1 rounded-full bg-emerald-400/20 px-2 py-0.5 text-[10px] font-bold text-emerald-200 ring-1 ring-emerald-300/40 sm:inline-flex">
                 <Mic className="h-3 w-3 animate-pulse text-emerald-300" />
                 <span className="max-w-[90px] truncate">{liveSpeakerNames.join(", ")}</span>
               </span>

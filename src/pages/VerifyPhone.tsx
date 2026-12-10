@@ -53,7 +53,17 @@ export default function VerifyPhonePage() {
       }
       const isOtpRequired = settings?.sms_otp_enabled ?? true;
       if (!isOtpRequired || (session && session.user.phone && session.user.phone_confirmed_at)) {
-        nav("/dashboard", { replace: true });
+        let target = "/dashboard";
+        try {
+          const saved = sessionStorage.getItem("post_auth_redirect");
+          if (saved && saved.startsWith("/") && !saved.startsWith("//")) {
+            sessionStorage.removeItem("post_auth_redirect");
+            target = saved;
+          }
+        } catch {
+          // Ignore
+        }
+        nav(target, { replace: true });
         return;
       }
     }
@@ -166,7 +176,17 @@ export default function VerifyPhonePage() {
       await refresh();
       
       const intent = new URLSearchParams(loc.search).get("intent");
-      nav(intent === "agent" ? "/dashboard/agent" : "/dashboard/customer", { replace: true });
+      let target = intent === "agent" ? "/dashboard/agent" : "/dashboard/customer";
+      try {
+        const saved = sessionStorage.getItem("post_auth_redirect");
+        if (saved && saved.startsWith("/") && !saved.startsWith("//")) {
+          sessionStorage.removeItem("post_auth_redirect");
+          target = saved;
+        }
+      } catch {
+        // Ignore
+      }
+      nav(target, { replace: true });
     } catch (e: any) {
       toast({ title: "Error", description: e.message || "An unexpected error occurred.", variant: "destructive" });
     } finally {

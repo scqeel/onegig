@@ -579,6 +579,23 @@ export function BuyDataFlow({
   const netStyle = getNetStyle(network?.code ?? "");
   const currentStep: 1 | 2 | 3 = !network ? 1 : !bundle ? 2 : 3;
 
+  const isMtnNetwork = network?.code?.toUpperCase() === "MTN";
+  const mtnSplit = useMemo(() => splitMtnBundles(bundles), [bundles]);
+  const activeMtnTier = lockedTier ?? mtnTier;
+
+  const displayedBundles = useMemo(() => {
+    if (isMtnNetwork) {
+      const tierBundles = activeMtnTier === "instant" ? mtnSplit.instant : mtnSplit.regular;
+      return tierBundles.filter((b) => matchesSizeBucket(bundleSizeInGb(b.size_label, b.size_mb), sizeBucket));
+    }
+    return bundles.filter((b) => {
+      const isNonExpiry = b.size_label.toLowerCase().includes("non-expiry") || b.size_label.toLowerCase().includes("no-expiry");
+      if (categoryFilter === "non-expiry") return isNonExpiry;
+      if (categoryFilter === "monthly") return !isNonExpiry;
+      return true;
+    });
+  }, [isMtnNetwork, activeMtnTier, mtnSplit, sizeBucket, bundles, categoryFilter]);
+
   // ── Success state ──
   if (phase === "success") {
     return (
@@ -652,23 +669,6 @@ export function BuyDataFlow({
       />
     );
   }
-
-  const isMtnNetwork = network?.code?.toUpperCase() === "MTN";
-  const mtnSplit = useMemo(() => splitMtnBundles(bundles), [bundles]);
-  const activeMtnTier = lockedTier ?? mtnTier;
-
-  const displayedBundles = useMemo(() => {
-    if (isMtnNetwork) {
-      const tierBundles = activeMtnTier === "instant" ? mtnSplit.instant : mtnSplit.regular;
-      return tierBundles.filter((b) => matchesSizeBucket(bundleSizeInGb(b.size_label, b.size_mb), sizeBucket));
-    }
-    return bundles.filter((b) => {
-      const isNonExpiry = b.size_label.toLowerCase().includes("non-expiry") || b.size_label.toLowerCase().includes("no-expiry");
-      if (categoryFilter === "non-expiry") return isNonExpiry;
-      if (categoryFilter === "monthly") return !isNonExpiry;
-      return true;
-    });
-  }, [isMtnNetwork, activeMtnTier, mtnSplit, sizeBucket, bundles, categoryFilter]);
 
   // ── Main select state ──
   return (

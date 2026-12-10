@@ -17,7 +17,7 @@ import {
   Zap,
 } from "lucide-react";
 import { PublicLayout } from "@/components/PublicLayout";
-import { SparTable, type TableDealStage } from "@/components/spar/SparTable";
+import { SparTable, type TableDealStage, type TrickFeedback } from "@/components/spar/SparTable";
 import { SparPlayingCard } from "@/components/spar/SparPlayingCard";
 import { SparLeaderboardCard } from "@/components/spar/SparLeaderboardCard";
 import { Button } from "@/components/ui/button";
@@ -45,7 +45,6 @@ import {
   getRankLabel,
   startNextHand,
   SUIT_SYMBOLS,
-  type CompletedTrick,
   type PlayingCard,
   type SparGameState,
   type SparPlayer,
@@ -74,17 +73,20 @@ import {
 } from "@/lib/spar/sparMultiplayer";
 import {
   isSparMuted,
+  playBonusWinSound,
   playCardSlapSound,
   playDealCardSound,
   playLoseSound,
   playShuffleSound,
+  playTrickWinSound,
   playWinSound,
   setSparMuted,
+  triggerCardHaptic,
 } from "@/lib/spar/sparSounds";
 
 const MATCH_RECORD_STORAGE_KEY = "onegig_spar_match_record";
-const COMPUTER_THINKING_DELAY_MS = 750;
-const COMPLETED_TRICK_DISPLAY_MS = 1100;
+const COMPUTER_THINKING_DELAY_MS = 700;
+const TRICK_FEEDBACK_MS = 900;
 const TURN_DURATION_SECONDS = 60;
 const TARGET_SCORE_OPTIONS = [5, 10];
 
@@ -141,11 +143,11 @@ function describeCard(card: PlayingCard): string {
 
 function buildStatusMessage(
   gameState: SparGameState,
-  trickOnDisplay: CompletedTrick | null,
+  trickFeedback: TrickFeedback | null,
   opponentLabel: string,
 ): string {
-  if (trickOnDisplay) {
-    return trickOnDisplay.winner === "human" ? "You win the trick!" : `${opponentLabel} wins the trick.`;
+  if (trickFeedback) {
+    return trickFeedback.winner === "human" ? "You win the trick!" : `${opponentLabel} wins the trick.`;
   }
   if (gameState.phase !== "playing") return "";
   if (gameState.currentTurn === "computer") {
@@ -242,7 +244,7 @@ export default function SparGamePage() {
 
   // Local vs Computer state
   const [localGameState, setLocalGameState] = useState<SparGameState | null>(null);
-  const [trickOnDisplay, setTrickOnDisplay] = useState<CompletedTrick | null>(null);
+  const [trickFeedback, setTrickFeedback] = useState<TrickFeedback | null>(null);
   const [matchRecord, setMatchRecord] = useState<SparMatchRecord>(loadMatchRecord);
 
   // Shuffle & 3+2 Deal sequence state
@@ -419,12 +421,12 @@ export default function SparGamePage() {
     };
   }, [identity.playerKey, playerName]);
 
-  // Clear trick display timer
+  // Clear brief trick feedback banner (cards remain stacked on the felt!)
   useEffect(() => {
-    if (!trickOnDisplay) return;
-    const timer = window.setTimeout(() => setTrickOnDisplay(null), COMPLETED_TRICK_DISPLAY_MS);
+    if (!trickFeedback) return;
+    const timer = window.setTimeout(() => setTrickFeedback(null), TRICK_FEEDBACK_MS);
     return () => window.clearTimeout(timer);
-  }, [trickOnDisplay]);
+  }, [trickFeedback]);
 
   const recordMatchToLeaderboard = useCallback(
     async (matchKey: string, won: boolean, opponentRating = 1000) => {
@@ -457,13 +459,25 @@ export default function SparGamePage() {
       if (next === localGameState) return;
 
       playCardSlapSound();
+      if (player === "human") triggerCardHaptic(12);
 
-      if (next.completedTricks.length > localGameState.completedTricks.length) {
-        setTrickOnDisplay(next.lastCompletedTrick);
+      if (next.completedTricks.length > localGameState.completedTricks.length && next.lastCompletedTrick) {
+        setTrickFeedback({
+          winner: next.lastCompletedTrick.winner,
+          trickNumber: next.lastCompletedTrick.trickNumber,
+        });
+        if (next.phase === "playing" && next.lastCompletedTrick.winner === "human") {
+          playTrickWinSound();
+        }
       }
       if (next.phase !== "playing" && next.lastHandResult) {
-        if (next.lastHandResult.winner === "human") playWinSound();
-        else playLoseSound();
+        if (next.lastHandResult.winner === "human") {
+          triggerCardHaptic(24);
+          if (next.lastHandResult.pointsAwarded >= 2) playBonusWinSound();
+          else playWinSound();
+        } else {
+          playLoseSound();
+        }
       }
       if (next.phase === "matchOver" && next.matchWinner) {
         const opponentRating = difficulty === "hard" ? 1220 : difficulty === "medium" ? 1080 : 920;
@@ -484,7 +498,7 @@ export default function SparGamePage() {
       !localGameState ||
       localGameState.phase !== "playing" ||
       localGameState.currentTurn !== "computer" ||
-      trickOnDisplay
+      trickFeedback
     ) {
       return;
     }
@@ -493,7 +507,7 @@ export default function SparGamePage() {
       COMPUTER_THINKING_DELAY_MS,
     );
     return () => window.clearTimeout(timer);
-  }, [dealStage, difficulty, localGameState, playLocalCard, trickOnDisplay]);
+  }, [dealStage, difficulty, localGameState, playLocalCard, trickFeedback]);
 
   // ── Multiplayer room realtime sync + polling fallback ──
   const roomRole: RoomRole | null = useMemo(() => {
@@ -515,16 +529,29 @@ export default function SparGamePage() {
 
         if (justStartedPlaying || handChanged) {
           prevRoomTrickCountRef.current = newTricks;
-          setTrickOnDisplay(null);
+          setTrickFeedback(null);
           beginHandPresentation(incoming.game_state, false);
         } else if (newTricks > prevRoomTrickCountRef.current && incoming.game_state?.lastCompletedTrick) {
           prevRoomTrickCountRef.current = newTricks;
           playCardSlapSound();
           const mappedState = toPlayerPerspective(incoming.game_state, role);
-          setTrickOnDisplay(mappedState.lastCompletedTrick);
+          if (mappedState.lastCompletedTrick) {
+            setTrickFeedback({
+              winner: mappedState.lastCompletedTrick.winner,
+              trickNumber: mappedState.lastCompletedTrick.trickNumber,
+            });
+            if (mappedState.phase === "playing" && mappedState.lastCompletedTrick.winner === "human") {
+              playTrickWinSound();
+            }
+          }
           if (mappedState.phase !== "playing" && mappedState.lastHandResult) {
-            if (mappedState.lastHandResult.winner === "human") playWinSound();
-            else playLoseSound();
+            if (mappedState.lastHandResult.winner === "human") {
+              triggerCardHaptic(24);
+              if (mappedState.lastHandResult.pointsAwarded >= 2) playBonusWinSound();
+              else playWinSound();
+            } else {
+              playLoseSound();
+            }
           }
         } else if (tableCardsIncreased) {
           playCardSlapSound();
@@ -593,15 +620,29 @@ export default function SparGamePage() {
       if (nextCanonical === canonical) return;
 
       playCardSlapSound();
+      triggerCardHaptic(12);
 
       const newTricks = nextCanonical.completedTricks.length;
       if (newTricks > canonical.completedTricks.length) {
         prevRoomTrickCountRef.current = newTricks;
         const perspective = toPlayerPerspective(nextCanonical, roomRole);
-        setTrickOnDisplay(perspective.lastCompletedTrick);
+        if (perspective.lastCompletedTrick) {
+          setTrickFeedback({
+            winner: perspective.lastCompletedTrick.winner,
+            trickNumber: perspective.lastCompletedTrick.trickNumber,
+          });
+          if (perspective.phase === "playing" && perspective.lastCompletedTrick.winner === "human") {
+            playTrickWinSound();
+          }
+        }
         if (perspective.phase !== "playing" && perspective.lastHandResult) {
-          if (perspective.lastHandResult.winner === "human") playWinSound();
-          else playLoseSound();
+          if (perspective.lastHandResult.winner === "human") {
+            triggerCardHaptic(24);
+            if (perspective.lastHandResult.pointsAwarded >= 2) playBonusWinSound();
+            else playWinSound();
+          } else {
+            playLoseSound();
+          }
         }
       }
 
@@ -649,7 +690,7 @@ export default function SparGamePage() {
       dealStage !== "active" ||
       !activePerspectiveState ||
       activePerspectiveState.phase !== "playing" ||
-      trickOnDisplay ||
+      trickFeedback ||
       activeRoom?.status === "abandoned"
     ) {
       return;
@@ -674,14 +715,14 @@ export default function SparGamePage() {
     }, 1000);
 
     return () => window.clearInterval(interval);
-  }, [activePerspectiveState, activeRoom?.status, dealStage, localGameState, playLocalCard, playMultiplayerCard, trickOnDisplay]);
+  }, [activePerspectiveState, activeRoom?.status, dealStage, localGameState, playLocalCard, playMultiplayerCard, trickFeedback]);
 
   const handleMultiplayerNextHand = async () => {
     if (!activeRoom) return;
     const nextCanonical = startMultiplayerNextHand(activeRoom.game_state);
     if (nextCanonical === activeRoom.game_state) return;
     prevRoomTrickCountRef.current = 0;
-    setTrickOnDisplay(null);
+    setTrickFeedback(null);
     setActiveRoom((prev) => (prev ? { ...prev, game_state: nextCanonical } : prev));
     beginHandPresentation(nextCanonical, false);
     try {
@@ -697,7 +738,7 @@ export default function SparGamePage() {
     const fresh = createInitialMultiplayerState(activeRoom.target_score);
     recordedMatchIdRef.current = null;
     prevRoomTrickCountRef.current = 0;
-    setTrickOnDisplay(null);
+    setTrickFeedback(null);
     beginHandPresentation(fresh, false);
     try {
       const saved = await updateSparRoomState(activeRoom.id, identity.playerKey, fresh, "playing", null);
@@ -710,9 +751,10 @@ export default function SparGamePage() {
   // Lobby actions
   const startComputerMatch = () => {
     recordedMatchIdRef.current = null;
-    setTrickOnDisplay(null);
+    setTrickFeedback(null);
     setActiveRoom(null);
-    const fresh = createNewMatch(targetScore, Math.random() < 0.5 ? "human" : "computer");
+    // Human deals Hand 1 (Shuffle -> Deal); from Hand 2 onward the hand winner becomes dealer.
+    const fresh = createNewMatch(targetScore, "computer");
     setLocalGameState(fresh);
     beginHandPresentation(fresh, true);
   };
@@ -720,7 +762,7 @@ export default function SparGamePage() {
   const handleNextLocalHand = () => {
     if (!localGameState) return;
     const nextHand = startNextHand(localGameState);
-    setTrickOnDisplay(null);
+    setTrickFeedback(null);
     setLocalGameState(nextHand);
     beginHandPresentation(nextHand, true);
   };
@@ -732,7 +774,7 @@ export default function SparGamePage() {
       prevRoomTrickCountRef.current = 0;
       const room = await createFriendRoom(identity.playerKey, playerName, targetScore);
       setLocalGameState(null);
-      setTrickOnDisplay(null);
+      setTrickFeedback(null);
       setActiveRoom(room);
       setSearchParams({ room: room.code }, { replace: true });
     } catch (err: any) {
@@ -754,7 +796,7 @@ export default function SparGamePage() {
       prevRoomTrickCountRef.current = 0;
       const room = await joinRoomByCode(clean, identity.playerKey, playerName);
       setLocalGameState(null);
-      setTrickOnDisplay(null);
+      setTrickFeedback(null);
       setActiveRoom(room);
       if (room.status === "playing") beginHandPresentation(room.game_state, false);
       setSearchParams({ room: room.code }, { replace: true });
@@ -772,7 +814,7 @@ export default function SparGamePage() {
       prevRoomTrickCountRef.current = 0;
       const room = await findOrCreateOnlineRoom(identity.playerKey, playerName, targetScore);
       setLocalGameState(null);
-      setTrickOnDisplay(null);
+      setTrickFeedback(null);
       setActiveRoom(room);
       if (room.status === "playing") beginHandPresentation(room.game_state, false);
     } catch (err: any) {
@@ -786,7 +828,7 @@ export default function SparGamePage() {
     const roomToLeave = activeRoom;
     clearDealTimers();
     setDealStage("active");
-    setTrickOnDisplay(null);
+    setTrickFeedback(null);
     setLocalGameState(null);
     setActiveRoom(null);
     if (searchParams.get("room")) {
@@ -825,7 +867,7 @@ export default function SparGamePage() {
   }, [activeRoom, localGameState, roomRole]);
 
   const handResult = activePerspectiveState?.lastHandResult ?? null;
-  const isShowingHandResult = Boolean(activePerspectiveState && activePerspectiveState.phase !== "playing" && !trickOnDisplay);
+  const isShowingHandResult = Boolean(activePerspectiveState && activePerspectiveState.phase !== "playing" && !trickFeedback);
   const myTier = getRatingTier(myStats?.rating ?? 1000);
   const inviteUrl = activeRoom ? `${window.location.origin}/play?room=${activeRoom.code}` : "";
 
@@ -959,13 +1001,13 @@ export default function SparGamePage() {
 
           <SparTable
             gameState={activePerspectiveState}
-            trickOnDisplay={trickOnDisplay}
-            statusMessage={buildStatusMessage(activePerspectiveState, trickOnDisplay, opponentLabel)}
+            trickFeedback={trickFeedback}
+            statusMessage={buildStatusMessage(activePerspectiveState, trickFeedback, opponentLabel)}
             onHumanPlay={(card) => {
               if (localGameState) playLocalCard("human", card);
               else void playMultiplayerCard(card);
             }}
-            isHumanInputBlocked={Boolean(trickOnDisplay) || activeRoom?.status === "abandoned"}
+            isHumanInputBlocked={Boolean(trickFeedback) || activeRoom?.status === "abandoned"}
             playerName={playerName}
             opponentName={opponentLabel}
             isOpponentBot={Boolean(localGameState)}

@@ -5,6 +5,7 @@ import {
   createNewMatch,
   createSparDeck,
   getLegalCards,
+  getPlayedPileForPlayer,
   resolveTrickWinner,
   shuffleDeck,
   startNextHand,
@@ -145,6 +146,27 @@ describe("applyCardPlay", () => {
     expect(nextHand.dealer).toBe("human");
     expect(nextHand.handLeader).toBe("computer");
     expect(nextHand.currentTurn).toBe("computer");
+  });
+
+  it("keeps initialHands immutable and preserves all played cards cumulatively across tricks", () => {
+    const h1 = makeCard(8, "hearts");
+    const h2 = makeCard(11, "clubs");
+    const c1 = makeCard(10, "hearts");
+    const c2 = makeCard(9, "clubs");
+    const state = createStateWithHands([h1, h2], [c1, c2], {
+      initialHands: { human: [h1, h2], computer: [c1, c2] },
+    });
+
+    // Trick 1: human leads 8♥, computer wins with 10♥
+    const afterT1 = applyCardPlay(applyCardPlay(state, "human", h1), "computer", c1);
+    expect(afterT1.initialHands?.human).toEqual([h1, h2]);
+    expect(getPlayedPileForPlayer(afterT1, "human")).toEqual([h1]);
+    expect(getPlayedPileForPlayer(afterT1, "computer")).toEqual([c1]);
+
+    // Trick 2: computer leads 9♣ -> trick 1 cards remain underneath in chronological order
+    const midT2 = applyCardPlay(afterT1, "computer", c2);
+    expect(getPlayedPileForPlayer(midT2, "human")).toEqual([h1]);
+    expect(getPlayedPileForPlayer(midT2, "computer")).toEqual([c1, c2]);
   });
 });
 

@@ -519,6 +519,12 @@ html.christmas aside nav .bg-primary {
   100% { opacity: 1; transform: translateY(0) scale(1); }
 }
 
+@keyframes spar-trick-badge-pop {
+  0%   { opacity: 0; transform: translateY(-50%) scale(0.85); }
+  20%  { opacity: 1; transform: translateY(-50%) scale(1.04); }
+  100% { opacity: 1; transform: translateY(-50%) scale(1); }
+}
+
 .spar-anim-shuffle-left  { animation: spar-shuffle-left 0.85s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
 .spar-anim-shuffle-right { animation: spar-shuffle-right 0.85s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
 .spar-anim-riffle-fan    { animation: spar-riffle-fan 0.85s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
@@ -526,3 +532,17 @@ html.christmas aside nav .bg-primary {
 .spar-anim-deal-bottom   { animation: spar-deal-to-bottom 0.34s cubic-bezier(0.22, 1, 0.36, 1) both; }
 .spar-anim-play-top      { animation: spar-play-from-top 0.28s cubic-bezier(0.22, 1, 0.36, 1) both; }
 .spar-anim-play-bottom   { animation: spar-play-from-bottom 0.28s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.spar-trick-badge-pop    { animation: spar-trick-badge-pop 0.26s cubic-bezier(0.22, 1, 0.36, 1) both; }
+
+@media (prefers-reduced-motion: reduce) {
+  .spar-anim-shuffle-left,
+  .spar-anim-shuffle-right,
+  .spar-anim-riffle-fan,
+  .spar-anim-deal-top,
+  .spar-anim-deal-bottom,
+  .spar-anim-play-top,
+  .spar-anim-play-bottom,
+  .spar-trick-badge-pop {
+    animation: none;
+  }
+}

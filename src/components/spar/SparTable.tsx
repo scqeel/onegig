@@ -5,6 +5,7 @@ import { cn } from "@/lib/utils";
 import {
   getCurrentTrickNumber,
   getLedSuit,
+  getPlayedPileForPlayer,
   getRankLabel,
   isCardPlayable,
   SUIT_SYMBOLS,
@@ -13,6 +14,7 @@ import {
   type HandResult,
   type PlayingCard,
   type SparGameState,
+  type SparPlayer,
 } from "@/lib/spar/sparEngine";
 import { SparCardBack, SparPlayingCard } from "./SparPlayingCard";
 
@@ -20,6 +22,11 @@ const KENTE_STRIPE =
   "bg-[linear-gradient(90deg,#f59e0b_0_25%,#b91c1c_25%_50%,#15803d_50%_75%,#111827_75%_100%)] bg-[length:48px_100%]";
 
 export type TableDealStage = "readyToDeal" | "shuffling" | "dealing" | "active";
+
+export interface TrickFeedback {
+  winner: SparPlayer;
+  trickNumber: number;
+}
 
 const SUIT_NAMES: Record<string, string> = {
   spades: "Spades",
@@ -39,6 +46,8 @@ const RANK_FULL_NAMES: Record<number, string> = {
   13: "King",
   14: "Ace",
 };
+
+const PILE_TILTS = [-2.2, 1.8, -1.4, 2.0, 0];
 
 function formatFullCardName(card: PlayingCard): string {
   return `${RANK_FULL_NAMES[card.rank] ?? getRankLabel(card.rank)} of ${SUIT_NAMES[card.suit] ?? card.suit}`;
@@ -77,6 +86,13 @@ function TrickProgressDots({
   );
 }
 
+/**
+ * Center 3D Deck for the strict 2-step Shuffle -> Deal flow:
+ * 1. Before shuffling: ONLY the "Shuffle" button is shown.
+ * 2. Clicking Shuffle runs the split-and-riffle animation + audio.
+ * 3. After shuffling: "Deal" appears alongside "Shuffle" (re-shuffle anytime).
+ * 4. Clicking Deal deals 3 + 2 batches out of the center deck into fixed 5-card slots.
+ */
 function CenterDeckStage({
   stage,
   canInteractiveDeal,
@@ -92,11 +108,11 @@ function CenterDeckStage({
   onShuffle: () => void;
   onDeal: () => void;
 }) {
-  const riffleCards = [-36, -24, -12, 12, 24, 36];
+  const riffleCards = [-42, -30, -18, -6, 6, 18, 30, 42];
 
   return (
-    <div className="relative flex flex-col items-center justify-center gap-4 py-4">
-      <div className="relative flex h-[96px] w-[180px] items-center justify-center sm:h-[116px]">
+    <div className="relative flex flex-col items-center justify-center gap-4 py-3">
+      <div className="relative flex h-[96px] w-[200px] items-center justify-center sm:h-[120px]">
         {stage === "shuffling" ? (
           <>
             {riffleCards.map((offset, idx) => (
@@ -106,8 +122,8 @@ function CenterDeckStage({
                 style={
                   {
                     "--spar-fan-x": `${offset}px`,
-                    "--spar-fan-rot": `${offset * 0.16}deg`,
-                    animationDelay: `${idx * 45}ms`,
+                    "--spar-fan-rot": `${offset * 0.14}deg`,
+                    animationDelay: `${idx * 40}ms`,
                   } as CSSProperties
                 }
               >
@@ -122,12 +138,15 @@ function CenterDeckStage({
             </div>
           </>
         ) : (
-          <div className="relative">
-            {/* Stacked 3D deck layers */}
-            <div className="absolute left-1 top-1 opacity-60">
+          <div className={cn("relative transition-opacity duration-300", stage === "dealing" && "opacity-90")}>
+            {/* Stacked 3D deck thickness */}
+            <div className="absolute left-1.5 top-1.5 opacity-55">
               <SparCardBack size="regular" />
             </div>
-            <div className="absolute left-0.5 top-0.5 opacity-85">
+            <div className="absolute left-1 top-1 opacity-75">
+              <SparCardBack size="regular" />
+            </div>
+            <div className="absolute left-0.5 top-0.5 opacity-90">
               <SparCardBack size="regular" />
             </div>
             <div className="relative">
@@ -138,35 +157,30 @@ function CenterDeckStage({
       </div>
 
       {stage === "readyToDeal" && canInteractiveDeal && (
-        <div className="flex items-center justify-center gap-2.5">
-          {hasShuffled && (
+        <div className="flex flex-col items-center gap-2">
+          <div className="flex items-center justify-center gap-2.5">
+            {hasShuffled && (
+              <Button
+                type="button"
+                size="sm"
+                onClick={onDeal}
+                className="h-9 rounded-full bg-violet-600 px-5 text-xs font-bold text-white shadow-lg transition-transform hover:bg-violet-500 active:scale-95"
+              >
+                <Sparkles className="mr-1.5 h-3.5 w-3.5" /> Deal
+              </Button>
+            )}
             <Button
               type="button"
               size="sm"
-              onClick={onDeal}
-              className="h-9 rounded-full bg-violet-600 px-5 text-xs font-bold text-white shadow-lg hover:bg-violet-500 active:scale-95"
+              onClick={onShuffle}
+              className="h-9 rounded-full bg-emerald-500 px-5 text-xs font-bold text-slate-950 shadow-lg transition-transform hover:bg-emerald-400 active:scale-95"
             >
-              <Sparkles className="mr-1.5 h-3.5 w-3.5" /> Deal
+              <Shuffle className="mr-1.5 h-3.5 w-3.5" /> Shuffle
             </Button>
-          )}
-          <Button
-            type="button"
-            size="sm"
-            onClick={onShuffle}
-            className="h-9 rounded-full bg-emerald-500 px-5 text-xs font-bold text-slate-950 shadow-lg hover:bg-emerald-400 active:scale-95"
-          >
-            <Shuffle className="mr-1.5 h-3.5 w-3.5" /> Shuffle
-          </Button>
-          {!hasShuffled && (
-            <Button
-              type="button"
-              size="sm"
-              onClick={onDeal}
-              className="h-9 rounded-full bg-violet-600 px-5 text-xs font-bold text-white shadow-lg hover:bg-violet-500 active:scale-95"
-            >
-              Deal
-            </Button>
-          )}
+          </div>
+          <p className="text-[11px] font-semibold text-white/85">
+            {hasShuffled ? "Deck shuffled! Tap Deal to share 5 cards each." : "You are the dealer — tap Shuffle first."}
+          </p>
         </div>
       )}
 
@@ -184,9 +198,53 @@ function CenterDeckStage({
   );
 }
 
+/**
+ * Physical stacked pile of every card played by one player during the current hand.
+ * Cards NEVER disappear between tricks—new plays land directly on top of the stack.
+ */
+function PlayedCardPile({
+  cards,
+  direction,
+  highlightTop,
+  ariaLabel,
+}: {
+  cards: PlayingCard[];
+  direction: "fromTop" | "fromBottom";
+  highlightTop: boolean;
+  ariaLabel: string;
+}) {
+  return (
+    <div
+      aria-label={ariaLabel}
+      data-pile-count={cards.length}
+      className="relative flex h-[86px] w-[66px] items-center justify-center min-[390px]:h-[94px] min-[390px]:w-[72px] sm:h-[114px] sm:w-[86px] md:h-[124px] md:w-[92px]"
+    >
+      {cards.map((card, idx) => {
+        const isTop = idx === cards.length - 1;
+        const depthOffset = idx * 1.5;
+        const tilt = isTop ? 0 : PILE_TILTS[idx % PILE_TILTS.length];
+        return (
+          <div
+            key={card.id}
+            style={{
+              zIndex: idx + 1,
+              transform: `translate(${depthOffset}px, ${-depthOffset * 0.7}px) rotate(${tilt}deg)`,
+            }}
+            className="absolute inset-0 flex items-center justify-center"
+          >
+            <div className={cn(isTop && (direction === "fromTop" ? "spar-anim-play-top" : "spar-anim-play-bottom"))}>
+              <SparPlayingCard card={card} size="regular" isHighlighted={isTop && highlightTop} />
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 export function SparTable({
   gameState,
-  trickOnDisplay,
+  trickFeedback,
   statusMessage,
   onHumanPlay,
   isHumanInputBlocked,
@@ -207,7 +265,7 @@ export function SparTable({
   onNextHand,
 }: {
   gameState: SparGameState;
-  trickOnDisplay: CompletedTrick | null;
+  trickFeedback: TrickFeedback | null;
   statusMessage: string;
   onHumanPlay: (card: PlayingCard) => void;
   isHumanInputBlocked: boolean;
@@ -239,16 +297,15 @@ export function SparTable({
     return () => window.clearTimeout(t);
   }, [followHint]);
 
-  const completedTrickToShow = trickOnDisplay ?? (gameState.phase !== "playing" ? gameState.lastCompletedTrick : null);
-  const currentTrickNumber = completedTrickToShow ? completedTrickToShow.trickNumber : getCurrentTrickNumber(gameState);
+  const currentTrickNumber = trickFeedback ? trickFeedback.trickNumber : getCurrentTrickNumber(gameState);
   const isFinalTrick = dealStage === "active" && currentTrickNumber === TRICKS_PER_HAND && gameState.phase === "playing";
-  const cardsToShowOnTable = completedTrickToShow
-    ? [completedTrickToShow.leadCard, completedTrickToShow.followCard]
-    : gameState.cardsOnTable;
 
-  const opponentPlayedCard = cardsToShowOnTable.find((c) => c.player === "computer");
-  const humanPlayedCard = cardsToShowOnTable.find((c) => c.player === "human");
-  const leadPlayedCard = completedTrickToShow ? completedTrickToShow.leadCard : gameState.cardsOnTable[0];
+  // Persistent piles of EVERY card played this hand (never cleared between tricks!)
+  const opponentPile = getPlayedPileForPlayer(gameState, "computer");
+  const humanPile = getPlayedPileForPlayer(gameState, "human");
+
+  const leadPlayedCard =
+    gameState.cardsOnTable[0] ?? (trickFeedback ? gameState.lastCompletedTrick?.leadCard : undefined);
 
   const isHumanTurn =
     dealStage === "active" &&
@@ -257,19 +314,13 @@ export function SparTable({
     gameState.phase === "playing";
   const ledSuit = getLedSuit(gameState);
 
-  const visibleOpponentCards =
-    dealStage === "readyToDeal" || dealStage === "shuffling"
-      ? []
-      : dealStage === "dealing"
-        ? gameState.hands.computer.slice(0, dealtCardsCount)
-        : gameState.hands.computer;
+  // Fixed 5-slot hands driven by initialHands so played cards leave their slot without shifting remaining cards!
+  const opponentSlots = gameState.initialHands?.computer ?? gameState.hands.computer;
+  const humanSlots = gameState.initialHands?.human ?? gameState.hands.human;
+  const activeOpponentIds = new Set(gameState.hands.computer.map((c) => c.id));
+  const activeHumanIds = new Set(gameState.hands.human.map((c) => c.id));
 
-  const visibleHumanCards =
-    dealStage === "readyToDeal" || dealStage === "shuffling"
-      ? []
-      : dealStage === "dealing"
-        ? gameState.hands.human.slice(0, dealtCardsCount)
-        : gameState.hands.human;
+  const showSlots = dealStage === "dealing" || dealStage === "active";
 
   const handleBlockedCardClick = () => {
     if (!isHumanTurn || !ledSuit) return;
@@ -287,11 +338,20 @@ export function SparTable({
         ? "text-amber-300"
         : "text-amber-200";
 
+  const highlightOpponentTop = Boolean(
+    (trickFeedback?.winner === "computer") ||
+      (gameState.phase !== "playing" && gameState.lastHandResult?.winner === "computer"),
+  );
+  const highlightHumanTop = Boolean(
+    (trickFeedback?.winner === "human") ||
+      (gameState.phase !== "playing" && gameState.lastHandResult?.winner === "human"),
+  );
+
   return (
     <div className="w-full min-w-0 max-w-full overflow-hidden rounded-2xl border border-emerald-950/50 shadow-xl">
       <div className={cn("h-1.5", KENTE_STRIPE)} />
       <div
-        className="relative flex min-h-[500px] flex-col justify-between px-2.5 py-3.5 sm:min-h-[560px] sm:px-6 sm:py-5"
+        className="relative flex min-h-[520px] flex-col justify-between px-2.5 py-3.5 sm:min-h-[580px] sm:px-6 sm:py-5"
         style={{
           backgroundImage:
             "radial-gradient(ellipse at 50% 48%, #2e8b44 0%, #1e6f35 55%, #14532d 100%)",
@@ -325,7 +385,7 @@ export function SparTable({
           </div>
         </div>
 
-        {/* Opponent Header + Blue Card Backs */}
+        {/* Opponent Header + Fixed 5-Slot Blue Card Backs */}
         <div className="mt-1 flex flex-col items-center gap-2">
           <div className="flex flex-col items-center gap-0.5">
             <div className="relative">
@@ -358,20 +418,28 @@ export function SparTable({
             className="flex min-h-[64px] items-center justify-center gap-1.5 sm:min-h-[76px] sm:gap-2"
             aria-label={`${opponentName} holds ${gameState.hands.computer.length} cards`}
           >
-            {visibleOpponentCards.map((card, idx) => (
-              <div
-                key={card.id}
-                className={cn(dealStage === "dealing" && "spar-anim-deal-top")}
-                style={dealStage === "dealing" ? { animationDelay: `${(idx % 3) * 70}ms` } : undefined}
-              >
-                <SparCardBack size="small" />
-              </div>
-            ))}
+            {showSlots &&
+              opponentSlots.map((card, idx) => {
+                const isDealt = dealStage === "active" || idx < dealtCardsCount;
+                const stillInHand = activeOpponentIds.has(card.id);
+                return (
+                  <div
+                    key={card.id}
+                    className={cn(
+                      "flex h-[64px] w-[46px] items-center justify-center sm:h-[76px] sm:w-[54px]",
+                      dealStage === "dealing" && isDealt && "spar-anim-deal-top",
+                    )}
+                    style={dealStage === "dealing" && isDealt ? { animationDelay: `${(idx % 3) * 70}ms` } : undefined}
+                  >
+                    {isDealt && stillInHand && <SparCardBack size="small" />}
+                  </div>
+                );
+              })}
           </div>
         </div>
 
-        {/* Center Felt Arena: Either Shuffle/Deal Deck OR Vertical Played Card Face-Off */}
-        <div className="my-2 flex min-h-[190px] flex-col items-center justify-center sm:min-h-[225px]">
+        {/* Center Felt Arena: Strict Shuffle -> Deal Deck OR Persistent Vertical Card Piles */}
+        <div className="my-2 flex min-h-[205px] flex-col items-center justify-center sm:min-h-[245px]">
           {dealStage !== "active" ? (
             <CenterDeckStage
               stage={dealStage}
@@ -382,43 +450,41 @@ export function SparTable({
               onDeal={() => onDeal?.()}
             />
           ) : (
-            <div className="flex flex-col items-center justify-center gap-2">
+            <div className="relative flex flex-col items-center justify-center gap-2">
               {isFinalTrick && (
                 <span className="animate-pulse rounded-full bg-amber-300 px-3 py-0.5 text-[10px] font-black uppercase tracking-wider text-slate-950 shadow">
-                  Last trick decides!
+                  Final Trick · 6 = +3 pts · 7 = +2 pts
                 </span>
               )}
 
-              {/* Vertical Face-Off Stack (Opponent Card Above, Your Card Below) */}
+              {/* Persistent Vertical Piles: Played cards NEVER disappear between tricks */}
               <div className="flex flex-col items-center justify-center gap-2.5 sm:gap-3">
-                <div className="flex min-h-[82px] items-center justify-center sm:min-h-[110px]">
-                  {opponentPlayedCard && (
-                    <div key={`opp-${opponentPlayedCard.card.id}`} className="spar-anim-play-top">
-                      <SparPlayingCard
-                        card={opponentPlayedCard.card}
-                        size="regular"
-                        isHighlighted={completedTrickToShow?.winner === "computer"}
-                      />
-                    </div>
-                  )}
-                </div>
-                <div className="flex min-h-[82px] items-center justify-center sm:min-h-[110px]">
-                  {humanPlayedCard && (
-                    <div key={`hum-${humanPlayedCard.card.id}`} className="spar-anim-play-bottom">
-                      <SparPlayingCard
-                        card={humanPlayedCard.card}
-                        size="regular"
-                        isHighlighted={completedTrickToShow?.winner === "human"}
-                      />
-                    </div>
-                  )}
-                </div>
+                <PlayedCardPile
+                  cards={opponentPile}
+                  direction="fromTop"
+                  highlightTop={highlightOpponentTop}
+                  ariaLabel={`${opponentName} played cards`}
+                />
+                <PlayedCardPile
+                  cards={humanPile}
+                  direction="fromBottom"
+                  highlightTop={highlightHumanTop}
+                  ariaLabel="Your played cards"
+                />
               </div>
+
+              {trickFeedback && (
+                <div className="spar-trick-badge-pop pointer-events-none absolute top-1/2 z-20 -translate-y-1/2 rounded-full border border-white/25 bg-slate-950/90 px-3.5 py-1 text-xs font-extrabold text-amber-300 shadow-xl backdrop-blur">
+                  {trickFeedback.winner === "human"
+                    ? `You took Trick ${trickFeedback.trickNumber}!`
+                    : `${opponentName} took Trick ${trickFeedback.trickNumber}`}
+                </div>
+              )}
             </div>
           )}
         </div>
 
-        {/* Bottom Section: Turn Banner, Your Hand, Player Badge + Corner Info */}
+        {/* Bottom Section: Turn Banner, Fixed 5-Slot Hand, Player Badge + Corner Info */}
         <div className="flex flex-col items-center gap-2">
           {dealStage === "active" && (
             <p
@@ -441,24 +507,36 @@ export function SparTable({
             className="flex min-h-[88px] w-full items-end justify-center gap-1.5 pt-1 sm:min-h-[116px] sm:gap-2.5"
             aria-label="Your hand"
           >
-            {visibleHumanCards.map((card, idx) => {
-              const playable = dealStage === "active" && !isHumanInputBlocked && isCardPlayable(gameState, "human", card);
-              return (
-                <div
-                  key={card.id}
-                  className={cn(dealStage === "dealing" && "spar-anim-deal-bottom")}
-                  style={dealStage === "dealing" ? { animationDelay: `${(idx % 3) * 70}ms` } : undefined}
-                >
-                  <SparPlayingCard
-                    card={card}
-                    size="regular"
-                    isPlayable={playable}
-                    onPlay={onHumanPlay}
-                    onBlockedClick={isHumanTurn ? handleBlockedCardClick : undefined}
-                  />
-                </div>
-              );
-            })}
+            {showSlots &&
+              humanSlots.map((card, idx) => {
+                const isDealt = dealStage === "active" || idx < dealtCardsCount;
+                const stillInHand = activeHumanIds.has(card.id);
+                const playable =
+                  dealStage === "active" &&
+                  stillInHand &&
+                  !isHumanInputBlocked &&
+                  isCardPlayable(gameState, "human", card);
+                return (
+                  <div
+                    key={card.id}
+                    className={cn(
+                      "flex h-[82px] w-[58px] shrink-0 items-center justify-center min-[390px]:h-[90px] min-[390px]:w-[64px] sm:h-[110px] sm:w-[78px] md:h-[120px] md:w-[86px]",
+                      dealStage === "dealing" && isDealt && "spar-anim-deal-bottom",
+                    )}
+                    style={dealStage === "dealing" && isDealt ? { animationDelay: `${(idx % 3) * 70}ms` } : undefined}
+                  >
+                    {isDealt && stillInHand && (
+                      <SparPlayingCard
+                        card={card}
+                        size="regular"
+                        isPlayable={playable}
+                        onPlay={onHumanPlay}
+                        onBlockedClick={isHumanTurn ? handleBlockedCardClick : undefined}
+                      />
+                    )}
+                  </div>
+                );
+              })}
           </div>
 
           {/* Bottom Bar: Mini Wins Table (left), Player Avatar (center), Live Lead Caption (right) */}
@@ -495,36 +573,42 @@ export function SparTable({
           </div>
         </div>
 
-        {/* In-Table Hand Complete Overlay Card (like SparPlay) */}
+        {/* In-Table Hand Complete Overlay Card */}
         {handOverlayResult && gameState.phase === "handOver" && onNextHand && (
-          <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px] animate-in fade-in duration-200">
+          <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px] animate-in fade-in duration-200">
             <div className="w-full max-w-xs rounded-2xl border border-white/15 bg-slate-900/95 p-6 text-center text-white shadow-2xl animate-in zoom-in-95 duration-200">
               <p className="text-lg font-extrabold tracking-tight">Hand {gameState.handNumber} Complete!</p>
-              <div
-                className={cn(
-                  "mx-auto mt-4 flex h-14 w-14 items-center justify-center rounded-full border-2",
-                  handOverlayResult.winner === "human"
-                    ? "border-amber-300 bg-amber-400/20 text-amber-300"
-                    : "border-sky-400 bg-sky-500/20 text-sky-300",
-                )}
-              >
-                {handOverlayResult.winner === "human" ? (
-                  <User className="h-7 w-7" />
-                ) : isOpponentBot ? (
-                  <Bot className="h-7 w-7" />
-                ) : (
-                  <span className="text-lg font-black">{(opponentName[0] || "O").toUpperCase()}</span>
-                )}
+
+              <div className="mt-4 flex items-center justify-center gap-3">
+                <SparPlayingCard card={handOverlayResult.winningCard} size="small" isHighlighted />
+                <div className="text-left">
+                  <h3 className="text-xl font-black text-amber-300">
+                    {handOverlayResult.winner === "human" ? "You Won!" : `${opponentName} Won!`}
+                  </h3>
+                  <span
+                    className={cn(
+                      "mt-1 inline-block rounded-full px-2.5 py-0.5 text-[11px] font-extrabold",
+                      handOverlayResult.pointsAwarded >= 2
+                        ? "bg-amber-400 text-slate-950"
+                        : "bg-emerald-500/20 text-emerald-300",
+                    )}
+                  >
+                    +{handOverlayResult.pointsAwarded}{" "}
+                    {handOverlayResult.pointsAwarded === 3
+                      ? "PTS · SIX BONUS!"
+                      : handOverlayResult.pointsAwarded === 2
+                        ? "PTS · SEVEN BONUS!"
+                        : "POINT"}
+                  </span>
+                </div>
               </div>
-              <h3 className="mt-3 text-xl font-black text-amber-300">
-                {handOverlayResult.winner === "human" ? "You Won!" : `${opponentName} Won!`}
-              </h3>
-              <p className="mt-1.5 text-xs text-slate-300">
+
+              <p className="mt-3 text-xs text-slate-300">
                 Final trick: {formatFullCardName(handOverlayResult.winningCard)}
               </p>
               <p className="mt-1 text-sm font-semibold text-slate-200">
-                Score: +{handOverlayResult.pointsAwarded} · Total:{" "}
-                {handOverlayResult.winner === "human" ? gameState.scores.human : gameState.scores.computer}/
+                Total Score:{" "}
+                {handOverlayResult.winner === "human" ? gameState.scores.human : gameState.scores.computer} /{" "}
                 {gameState.targetScore}
               </p>
               <p className="mt-1 text-[11px] text-slate-400">

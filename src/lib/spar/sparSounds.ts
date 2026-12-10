@@ -135,6 +135,47 @@ export function playWinSound(): void {
   });
 }
 
+/** Subtle crisp tick when a trick is taken. */
+export function playTrickWinSound(): void {
+  const ctx = getAudioContext();
+  if (!ctx) return;
+  const now = ctx.currentTime;
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.type = "sine";
+  osc.frequency.setValueAtTime(587.33, now);
+  osc.frequency.exponentialRampToValueAtTime(783.99, now + 0.08);
+  gain.gain.setValueAtTime(0.0001, now);
+  gain.gain.linearRampToValueAtTime(0.07, now + 0.01);
+  gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.14);
+  osc.connect(gain);
+  gain.connect(ctx.destination);
+  osc.start(now);
+  osc.stop(now + 0.16);
+}
+
+/** Triumphant fanfare chord when winning the final trick with a bonus 6 (+3) or 7 (+2). */
+export function playBonusWinSound(): void {
+  const ctx = getAudioContext();
+  if (!ctx) return;
+  const now = ctx.currentTime;
+  const notes = [523.25, 659.25, 783.99, 1046.5]; // C5 - E5 - G5 - C6
+  notes.forEach((freq, idx) => {
+    const start = now + idx * 0.075;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(freq, start);
+    gain.gain.setValueAtTime(0.0001, start);
+    gain.gain.linearRampToValueAtTime(0.13, start + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.42);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(start);
+    osc.stop(start + 0.45);
+  });
+}
+
 /** Soft descending tone when opponent takes the hand. */
 export function playLoseSound(): void {
   const ctx = getAudioContext();
@@ -155,4 +196,14 @@ export function playLoseSound(): void {
     osc.start(start);
     osc.stop(start + 0.27);
   });
+}
+
+/** Subtle mobile haptic tap (safe no-op on desktop / unsupported browsers). */
+export function triggerCardHaptic(durationMs = 12): void {
+  if (typeof navigator === "undefined" || typeof navigator.vibrate !== "function") return;
+  try {
+    navigator.vibrate(durationMs);
+  } catch {
+    // Ignore haptic permission errors.
+  }
 }

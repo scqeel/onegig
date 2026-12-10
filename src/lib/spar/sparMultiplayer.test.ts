@@ -26,6 +26,8 @@ describe("sparMultiplayer helpers", () => {
     const guestView = toPlayerPerspective(canonical, "guest");
     expect(guestView.hands.human).toEqual(canonical.hands.computer);
     expect(guestView.hands.computer).toEqual(canonical.hands.human);
+    expect(guestView.initialHands?.human).toEqual(canonical.initialHands?.computer);
+    expect(guestView.initialHands?.computer).toEqual(canonical.initialHands?.human);
     expect(guestView.currentTurn).toBe("computer");
     expect(guestView.dealer).toBe("human");
   });

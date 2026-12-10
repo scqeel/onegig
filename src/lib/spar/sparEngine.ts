@@ -32,6 +32,7 @@ export interface SparGameState {
   targetScore: number;
   scores: Record<SparPlayer, number>;
   hands: Record<SparPlayer, PlayingCard[]>;
+  initialHands?: Record<SparPlayer, PlayingCard[]>;
   handNumber: number;
   dealer: SparPlayer;
   handLeader: SparPlayer;
@@ -108,13 +109,19 @@ export function dealNewHand(
   randomNumberGenerator: RandomNumberGenerator = Math.random,
 ): SparGameState {
   const shuffledDeck = shuffleDeck(createSparDeck(), randomNumberGenerator);
+  const humanHand = sortHandForDisplay(shuffledDeck.slice(0, CARDS_PER_HAND));
+  const computerHand = sortHandForDisplay(shuffledDeck.slice(CARDS_PER_HAND, CARDS_PER_HAND * 2));
   return {
     phase: "playing",
     targetScore: previousState.targetScore,
     scores: { ...previousState.scores },
     hands: {
-      human: sortHandForDisplay(shuffledDeck.slice(0, CARDS_PER_HAND)),
-      computer: sortHandForDisplay(shuffledDeck.slice(CARDS_PER_HAND, CARDS_PER_HAND * 2)),
+      human: humanHand,
+      computer: computerHand,
+    },
+    initialHands: {
+      human: [...humanHand],
+      computer: [...computerHand],
     },
     handNumber: previousState.handNumber + 1,
     dealer: getOpponent(handLeader),
@@ -162,6 +169,23 @@ export function getCurrentTrickNumber(gameState: SparGameState): number {
 
 export function getLedSuit(gameState: SparGameState): CardSuit | null {
   return gameState.cardsOnTable[0]?.card.suit ?? null;
+}
+
+/**
+ * Returns every card played by `player` in the current hand in chronological order
+ * (across all completed tricks plus any card currently on the table), so played
+ * cards stay physically stacked on the felt and never disappear between tricks.
+ */
+export function getPlayedPileForPlayer(gameState: SparGameState, player: SparPlayer): PlayingCard[] {
+  const pile: PlayingCard[] = [];
+  for (const trick of gameState.completedTricks) {
+    if (trick.leadCard.player === player) pile.push(trick.leadCard.card);
+    else if (trick.followCard.player === player) pile.push(trick.followCard.card);
+  }
+  for (const played of gameState.cardsOnTable) {
+    if (played.player === player) pile.push(played.card);
+  }
+  return pile;
 }
 
 export function isCardPlayable(gameState: SparGameState, player: SparPlayer, card: PlayingCard): boolean {

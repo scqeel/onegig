@@ -119,6 +119,7 @@ function swapHandResult(res: HandResult): HandResult {
  */
 export function toPlayerPerspective(canonicalState: SparGameState, role: RoomRole): SparGameState {
   if (role === "host") return canonicalState;
+  const sourceInitialHands = canonicalState.initialHands ?? canonicalState.hands;
   return {
     ...canonicalState,
     scores: {
@@ -128,6 +129,10 @@ export function toPlayerPerspective(canonicalState: SparGameState, role: RoomRol
     hands: {
       human: canonicalState.hands.computer,
       computer: canonicalState.hands.human,
+    },
+    initialHands: {
+      human: sourceInitialHands.computer,
+      computer: sourceInitialHands.human,
     },
     dealer: swapPlayer(canonicalState.dealer),
     handLeader: swapPlayer(canonicalState.handLeader),

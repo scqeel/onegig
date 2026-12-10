@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useParams, useSearchParams } from "react-router-dom";
 import {
   Bell,
   BellRing,
@@ -83,8 +83,10 @@ import {
   buildSparInviteUrl,
   createAndSendInvitation,
   fetchMyPendingInvitations,
+  fetchOpenRoomByHost,
   fetchRoomByCode,
   respondInvitation,
+  sendFriendRequest,
   type SparInvitationRow,
 } from "@/lib/spar/sparSocial";
 import {
@@ -260,6 +262,7 @@ function resolveInitialTab(params: URLSearchParams): LobbyTab {
 export default function SparGamePage() {
   const { user, profile } = useAuth();
   const { toast } = useToast();
+  const { code: routeRoomCode } = useParams<{ code?: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const identity = useMemo(
@@ -302,6 +305,8 @@ export default function SparGamePage() {
   const [copiedLink, setCopiedLink] = useState(false);
   const [onlineKeys, setOnlineKeys] = useState<Set<string>>(() => new Set([identity.playerKey]));
   const [pendingInvitations, setPendingInvitations] = useState<SparInvitationRow[]>([]);
+  const [joiningFromLink, setJoiningFromLink] = useState<string | null>(null);
+  const [inviterBanner, setInviterBanner] = useState<{ key: string; name: string; added?: boolean } | null>(null);
 
   // Leaderboard state
   const [leaderboard, setLeaderboard] = useState<SparLeaderboardEntry[]>([]);
@@ -311,6 +316,7 @@ export default function SparGamePage() {
 
   const recordedMatchIdRef = useRef<string | null>(null);
   const prevRoomTrickCountRef = useRef<number>(0);
+  const autoEnteredLinkRef = useRef<string | null>(null);
 
   const clearDealTimers = useCallback(() => {
     dealTimersRef.current.forEach((id) => window.clearTimeout(id));
@@ -318,20 +324,6 @@ export default function SparGamePage() {
   }, []);
 
   useEffect(() => clearDealTimers, [clearDealTimers]);
-
-  // Deep-link ?watch=CODE auto-spectate
-  useEffect(() => {
-    const watchCode = searchParams.get("watch");
-    if (!watchCode || activeRoom) return;
-    void fetchRoomByCode(watchCode).then((room) => {
-      if (room) {
-        setLocalGameState(null);
-        setIsSpectatingRoom(true);
-        setDealStage("active");
-        setActiveRoom(room);
-      }
-    });
-  }, [activeRoom, searchParams]);
 
   // Run the 3+2 card deal sequence with crisp deal sounds
   const runThreePlusTwoDeal = useCallback(() => {
@@ -382,6 +374,162 @@ export default function SparGamePage() {
     },
     [clearDealTimers, runThreePlusTwoDeal],
   );
+
+  // Deep-link ?watch=CODE auto-spectate, ?room=CODE (or /play/:code) auto-join, and ?invite=KEY auto-connect
+  useEffect(() => {
+    const watchCode = (searchParams.get("watch") || "").trim().toUpperCase();
+    const roomCode = (searchParams.get("room") || routeRoomCode || "").trim().toUpperCase();
+    const inviteKey = (searchParams.get("invite") || "").trim();
+    const inviteFromName = (searchParams.get("from") || "").trim().slice(0, 24);
+
+    if (activeRoom) return;
+
+    if (watchCode) {
+      const token = `watch:${watchCode}`;
+      if (autoEnteredLinkRef.current === token) return;
+      autoEnteredLinkRef.current = token;
+      setJoiningFromLink(`Opening live match ${watchCode}…`);
+      void fetchRoomByCode(watchCode)
+        .then((room) => {
+          if (room) {
+            const amParticipant = room.host_key === identity.playerKey || room.guest_key === identity.playerKey;
+            setLocalGameState(null);
+            setTrickFeedback(null);
+            setIsSpectatingRoom(!amParticipant);
+            setDealStage("active");
+            prevRoomTrickCountRef.current = room.game_state?.completedTricks?.length ?? 0;
+            setActiveRoom(room);
+          } else {
+            toast({ title: "Room not found", description: `Could not find live room ${watchCode}.`, variant: "destructive" });
+          }
+        })
+        .catch(() => {})
+        .finally(() => setJoiningFromLink(null));
+      return;
+    }
+
+    if (roomCode.length >= 4) {
+      const token = `room:${roomCode}:${identity.playerKey}`;
+      if (autoEnteredLinkRef.current === token) return;
+      autoEnteredLinkRef.current = token;
+      setJoinCode(roomCode);
+      setJoiningFromLink(`Entering room ${roomCode}…`);
+
+      void (async () => {
+        try {
+          const existing = await fetchRoomByCode(roomCode);
+          if (!existing) {
+            toast({
+              title: "Invite link expired",
+              description: `Room ${roomCode} was not found. Create a new room below to play!`,
+              variant: "destructive",
+            });
+            setSearchParams({}, { replace: true });
+            return;
+          }
+
+          const amParticipant =
+            existing.host_key === identity.playerKey || existing.guest_key === identity.playerKey;
+
+          if (amParticipant) {
+            setLocalGameState(null);
+            setTrickFeedback(null);
+            setIsSpectatingRoom(false);
+            prevRoomTrickCountRef.current = existing.game_state?.completedTricks?.length ?? 0;
+            setActiveRoom(existing);
+            setDealStage("active");
+            return;
+          }
+
+          if (existing.status === "waiting") {
+            recordedMatchIdRef.current = null;
+            prevRoomTrickCountRef.current = 0;
+            const joined = await joinRoomByCode(roomCode, identity.playerKey, playerName);
+            setLocalGameState(null);
+            setTrickFeedback(null);
+            setIsSpectatingRoom(false);
+            setActiveRoom(joined);
+            if (joined.status === "playing") beginHandPresentation(joined.game_state, false);
+            toast({
+              title: `Joined ${joined.host_name}'s table!`,
+              description: "Match is live — cards are being dealt now.",
+            });
+            return;
+          }
+
+          if (existing.status === "playing") {
+            setLocalGameState(null);
+            setTrickFeedback(null);
+            setIsSpectatingRoom(true);
+            prevRoomTrickCountRef.current = existing.game_state?.completedTricks?.length ?? 0;
+            setActiveRoom(existing);
+            setDealStage("active");
+            toast({
+              title: "Room is full — Watching Live!",
+              description: `${existing.host_name} vs ${existing.guest_name || "Opponent"} is already underway.`,
+            });
+            return;
+          }
+
+          toast({
+            title: "Match already ended",
+            description: `Room ${roomCode} has finished. Create a new room to play a fresh match!`,
+          });
+          setSearchParams({}, { replace: true });
+        } catch (err: any) {
+          toast({
+            title: "Could not join room",
+            description: err?.message || "Try entering the room code manually below.",
+            variant: "destructive",
+          });
+        } finally {
+          setJoiningFromLink(null);
+        }
+      })();
+      return;
+    }
+
+    if (inviteKey && inviteKey !== identity.playerKey) {
+      const token = `invite:${inviteKey}:${identity.playerKey}`;
+      if (autoEnteredLinkRef.current === token) return;
+      autoEnteredLinkRef.current = token;
+      setJoiningFromLink("Connecting to your friend's invite…");
+
+      void (async () => {
+        try {
+          const [inviterProfile, openRoom] = await Promise.all([
+            fetchMySparProfile(inviteKey).catch(() => null),
+            fetchOpenRoomByHost(inviteKey).catch(() => null),
+          ]);
+
+          const inviterName =
+            inviterProfile?.display_name || openRoom?.host_name || inviteFromName || "Your friend";
+
+          // If the inviter is currently waiting at an open table, seat the invited user immediately!
+          if (openRoom && openRoom.status === "waiting" && openRoom.host_key !== identity.playerKey) {
+            recordedMatchIdRef.current = null;
+            prevRoomTrickCountRef.current = 0;
+            const joined = await joinRoomByCode(openRoom.code, identity.playerKey, playerName);
+            setLocalGameState(null);
+            setTrickFeedback(null);
+            setIsSpectatingRoom(false);
+            setActiveRoom(joined);
+            if (joined.status === "playing") beginHandPresentation(joined.game_state, false);
+            setSearchParams({ room: joined.code }, { replace: true });
+            toast({
+              title: `Seated at ${inviterName}'s table!`,
+              description: "The game starts now — good luck!",
+            });
+            return;
+          }
+
+          setInviterBanner({ key: inviteKey, name: inviterName });
+        } finally {
+          setJoiningFromLink(null);
+        }
+      })();
+    }
+  }, [activeRoom, beginHandPresentation, identity.playerKey, playerName, routeRoomCode, searchParams, setSearchParams, toast]);
 
   const handleInteractiveShuffle = () => {
     if (dealStage !== "readyToDeal") return;
@@ -1057,6 +1205,7 @@ export default function SparGamePage() {
     setLocalGameState(null);
     setActiveRoom(null);
     setIsSpectatingRoom(false);
+    autoEnteredLinkRef.current = null;
     setSearchParams({}, { replace: true });
     if (roomToLeave && !wasSpectating && (roomToLeave.status === "waiting" || roomToLeave.status === "playing")) {
       try {
@@ -1349,6 +1498,66 @@ export default function SparGamePage() {
         /* ── Spar Lobby ── */
         <div className="grid w-full min-w-0 grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_320px] xl:gap-5">
           <div className="min-w-0 space-y-4">
+            {/* Deep-link loading banner while auto-entering an invite/room link */}
+            {joiningFromLink && (
+              <div className="flex items-center gap-2.5 rounded-2xl border border-primary/30 bg-primary/10 px-4 py-3 text-xs font-bold text-primary">
+                <Loader2 className="h-4 w-4 animate-spin shrink-0" />
+                <span>{joiningFromLink}</span>
+              </div>
+            )}
+
+            {/* Friend / New-User Invite Welcome Banner (?invite=KEY) */}
+            {inviterBanner && (
+              <section className="space-y-3 rounded-2xl border border-emerald-500/40 bg-emerald-500/10 p-4 shadow-soft">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-[11px] font-extrabold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
+                      Spar Game Invitation
+                    </p>
+                    <h2 className="text-base font-black text-foreground">
+                      🃏 {inviterBanner.name} invited you to Play Spar!
+                    </h2>
+                    <p className="mt-0.5 text-xs text-muted-foreground">
+                      Add {inviterBanner.name} as a friend & challenge them, or jump straight onto the playground now.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={roomBusy}
+                    onClick={async () => {
+                      try {
+                        await sendFriendRequest(identity.playerKey, playerName, inviterBanner.key);
+                      } catch {
+                        // Already friends or pending
+                      }
+                      setInviterBanner((prev) => (prev ? { ...prev, added: true } : null));
+                      await handleChallengeFriend(inviterBanner.key, inviterBanner.name, false);
+                    }}
+                    className="h-9 rounded-xl bg-emerald-600 px-3.5 text-xs font-bold text-white hover:bg-emerald-700"
+                  >
+                    <Users className="mr-1.5 h-3.5 w-3.5" />
+                    Add & Challenge {inviterBanner.name}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      setInviterBanner(null);
+                      setSearchParams({}, { replace: true });
+                      startComputerMatch();
+                    }}
+                    className="h-9 rounded-xl text-xs font-bold"
+                  >
+                    <Bot className="mr-1.5 h-3.5 w-3.5" /> Play vs Computer Now
+                  </Button>
+                </div>
+              </section>
+            )}
+
             {/* Global Incoming Challenge Alert Strip */}
             {pendingInvitations.length > 0 && activeTab !== "friends" && (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs">

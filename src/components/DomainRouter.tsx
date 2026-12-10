@@ -4,6 +4,7 @@ import { supabase } from "@/integrations/supabase/client";
 import AgentStorePage from "@/pages/AgentStore";
 import CustomerAuthPage from "@/pages/CustomerAuth";
 import PaymentCallbackPage from "@/pages/PaymentCallback";
+import SparGamePage from "@/pages/SparGame";
 import { LoadingScreen } from "@/components/ui/LoadingScreen";
 
 export function DomainRouter({ children }: { children: React.ReactNode }) {
@@ -45,13 +46,15 @@ export function DomainRouter({ children }: { children: React.ReactNode }) {
     return <LoadingScreen message="Loading Storefront..." submessage="Connecting to custom domain store" />;
   }
 
-  // A custom domain only ever shows its store, plus the two pages a store
-  // customer can be sent to: login, and the return from a wallet top-up.
+  // A custom domain only ever shows its store, plus customer login, wallet
+  // callback, and Spar playground invite links.
   if (domainSlug) {
     return (
       <Routes>
         <Route path="/store-auth/:slug" element={<CustomerAuthPage />} />
         <Route path="/payment/callback" element={<PaymentCallbackPage />} />
+        <Route path="/play" element={<SparGamePage />} />
+        <Route path="/play/:code" element={<SparGamePage />} />
         <Route path="*" element={<AgentStorePage customDomainSlug={domainSlug} />} />
       </Routes>
     );

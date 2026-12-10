@@ -92,13 +92,14 @@ export function formatCountdown(targetIso: string, nowMs: number = Date.now()): 
 
 export function buildSparInviteUrl(
   origin: string,
-  opts: { roomCode?: string; inviterKey?: string; watchCode?: string },
+  opts: { roomCode?: string; inviterKey?: string; inviterName?: string; watchCode?: string },
 ): string {
   const base = origin.replace(/\/$/, "");
   const params = new URLSearchParams();
   if (opts.roomCode) params.set("room", opts.roomCode.toUpperCase());
   if (opts.watchCode) params.set("watch", opts.watchCode.toUpperCase());
   if (opts.inviterKey) params.set("invite", opts.inviterKey);
+  if (opts.inviterName) params.set("from", opts.inviterName.trim().slice(0, 24));
   const qs = params.toString();
   return `${base}/play${qs ? `?${qs}` : ""}`;
 }
@@ -416,6 +417,22 @@ export async function fetchRoomByCode(code: string): Promise<SparRoomRow | null>
   const { data, error } = await fromTable("spar_rooms")
     .select("*")
     .eq("code", clean)
+    .maybeSingle();
+  if (error) throw error;
+  return (data as SparRoomRow | null) ?? null;
+}
+
+export async function fetchOpenRoomByHost(hostKey: string): Promise<SparRoomRow | null> {
+  const clean = hostKey.trim();
+  if (!clean) return null;
+  const cutoff = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
+  const { data, error } = await fromTable("spar_rooms")
+    .select("*")
+    .eq("host_key", clean)
+    .eq("status", "waiting")
+    .gt("updated_at", cutoff)
+    .order("created_at", { ascending: false })
+    .limit(1)
     .maybeSingle();
   if (error) throw error;
   return (data as SparRoomRow | null) ?? null;

@@ -78,6 +78,7 @@ const App = () => {
                       <Route path="/mtn-instant" element={<MtnInstantPage />} />
                       <Route path="/track" element={<PublicTrackPage />} />
                       <Route path="/play" element={<SparGamePage />} />
+                      <Route path="/play/:code" element={<SparGamePage />} />
                       <Route path="/dashboard" element={<RequireAuth><DashboardIndex /></RequireAuth>} />
                       <Route path="/dashboard/customer" element={<RequireAuth><DashboardCustomerPage /></RequireAuth>} />
                       <Route path="/dashboard/buy" element={<RequireAuth><Navigate to="/buy" replace /></RequireAuth>} />

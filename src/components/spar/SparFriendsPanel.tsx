@@ -178,7 +178,9 @@ export function SparFriendsPanel({
   };
 
   const personalInviteUrl =
-    typeof window !== "undefined" ? buildSparInviteUrl(window.location.origin, { inviterKey: playerKey }) : "";
+    typeof window !== "undefined"
+      ? buildSparInviteUrl(window.location.origin, { inviterKey: playerKey, inviterName: playerName })
+      : "";
 
   return (
     <div className="space-y-4">
@@ -263,6 +265,49 @@ export function SparFriendsPanel({
           ))}
         </section>
       )}
+
+      {/* Quick Private Room Create / Join */}
+      <section className="space-y-3 rounded-2xl border border-border bg-card p-4 shadow-soft sm:p-5">
+        <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Private Room Code</p>
+        <div className="flex gap-2">
+          {[5, 10].map((pts) => (
+            <button
+              key={pts}
+              type="button"
+              onClick={() => onTargetScoreChange(pts)}
+              className={cn(
+                "flex-1 rounded-xl border py-2 text-xs font-bold transition-colors",
+                targetScore === pts ? "border-primary bg-primary text-primary-foreground" : "border-border bg-background",
+              )}
+            >
+              First to {pts} pts
+            </button>
+          ))}
+        </div>
+        <Button type="button" disabled={roomBusy} onClick={onCreatePrivateRoom} className="h-10 w-full rounded-xl text-xs font-bold">
+          {roomBusy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Users className="mr-2 h-4 w-4" />}
+          Create Private Room
+        </Button>
+
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            onJoinPrivateRoom();
+          }}
+          className="flex gap-2 pt-1"
+        >
+          <Input
+            value={joinCode}
+            onChange={(e) => onJoinCodeChange(e.target.value.toUpperCase())}
+            placeholder="Room code (e.g. K7M4P2)"
+            maxLength={8}
+            className="h-10 rounded-xl font-mono text-sm font-bold uppercase tracking-widest"
+          />
+          <Button type="submit" variant="secondary" disabled={roomBusy || joinCode.trim().length < 4} className="h-10 rounded-xl px-4 text-xs font-bold">
+            Join
+          </Button>
+        </form>
+      </section>
 
       {/* My Friends List */}
       <section className="space-y-3 rounded-2xl border border-border bg-card p-4 shadow-soft sm:p-5">
@@ -441,49 +486,6 @@ export function SparFriendsPanel({
             </a>
           </Button>
         </div>
-      </section>
-
-      {/* Quick Private Room Create / Join */}
-      <section className="space-y-3 rounded-2xl border border-border bg-card p-4 shadow-soft sm:p-5">
-        <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Private Room Code</p>
-        <div className="flex gap-2">
-          {[5, 10].map((pts) => (
-            <button
-              key={pts}
-              type="button"
-              onClick={() => onTargetScoreChange(pts)}
-              className={cn(
-                "flex-1 rounded-xl border py-2 text-xs font-bold transition-colors",
-                targetScore === pts ? "border-primary bg-primary text-primary-foreground" : "border-border bg-background",
-              )}
-            >
-              First to {pts} pts
-            </button>
-          ))}
-        </div>
-        <Button type="button" disabled={roomBusy} onClick={onCreatePrivateRoom} className="h-10 w-full rounded-xl text-xs font-bold">
-          {roomBusy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Users className="mr-2 h-4 w-4" />}
-          Create Private Room
-        </Button>
-
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            onJoinPrivateRoom();
-          }}
-          className="flex gap-2 pt-1"
-        >
-          <Input
-            value={joinCode}
-            onChange={(e) => onJoinCodeChange(e.target.value.toUpperCase())}
-            placeholder="Room code (e.g. K7M4P2)"
-            maxLength={8}
-            className="h-10 rounded-xl font-mono text-sm font-bold uppercase tracking-widest"
-          />
-          <Button type="submit" variant="secondary" disabled={roomBusy || joinCode.trim().length < 4} className="h-10 rounded-xl px-4 text-xs font-bold">
-            Join
-          </Button>
-        </form>
       </section>
     </div>
   );

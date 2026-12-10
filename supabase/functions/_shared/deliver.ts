@@ -58,10 +58,24 @@ export function toSizeGb(sizeLabel: string | null | undefined, sizeMb: number): 
   return Number(sizeMb) / 1024;
 }
 
+export const DATAHUB_DEFAULT_BASE_URL = "https://user.datahubgh.com/api/external";
+export const MTN_INSTANT_NETWORK_KEY = "MTN_INSTANT";
+
+/**
+ * MTN Instant bundles are ordinary MTN-network bundles whose label carries the
+ * word "Instant" (e.g. "5GB Instant"). Only DataHub sells them.
+ */
+export function isMtnInstantBundle(networkCode: string | null | undefined, sizeLabel: string | null | undefined): boolean {
+  return toProviderNetwork(networkCode || "") === "MTN" && /\binstant\b/i.test(String(sizeLabel || ""));
+}
+
 export function toDataHubNetworkKey(networkCode: string, sizeLabel?: string | null): string {
   const net = String(networkCode || "").toUpperCase();
   const label = String(sizeLabel || "").toLowerCase();
   if (net === "MTN") {
+    if (isMtnInstantBundle(net, label)) {
+      return MTN_INSTANT_NETWORK_KEY;
+    }
     if (label.includes("express") || label.includes("xpress")) {
       return "MTN_XPRESS";
     }
@@ -127,9 +141,14 @@ export async function deliverData(
 
   // 2. Build candidate list for auto-failover
   // For data: Try primary first, then fallback to alternate providers (datahub <-> swiftdata/swft)
+  const isMtnInstantOrder = (args.type === "data" || !args.type) && isMtnInstantBundle(args.network_code, args.size_label);
+
   let candidateKeys: string[] = [];
   if (args.force_provider) {
     candidateKeys = [args.force_provider];
+  } else if (isMtnInstantOrder) {
+    // No other provider sells MTN Instant: failing over would quietly deliver a regular bundle instead.
+    candidateKeys = ["datahub"];
   } else if (args.type === "data" || !args.type) {
     if (primaryProviderKey === "datahub") {
       candidateKeys = ["datahub", "swiftdata", "swft"];
@@ -148,7 +167,7 @@ export async function deliverData(
   const validCandidates: { key: string; apiKey: string; baseUrl: string }[] = [];
   for (const k of candidateKeys) {
     let pConfig = config?.providers?.[k];
-    let defaultBaseUrl = "https://user.datahubgh.com/api/external";
+    let defaultBaseUrl = DATAHUB_DEFAULT_BASE_URL;
     if (k === "swiftdata" || k === "swft" || k === "mtopup") {
       defaultBaseUrl = "https://lsocdjpflecduumopijn.supabase.co/functions/v1/developer-api";
     }
@@ -172,7 +191,7 @@ export async function deliverData(
     validCandidates.push({
       key: "datahub",
       apiKey: config?.providers?.datahub?.api_key || Deno.env.get("DATAHUB_API_KEY") || "",
-      baseUrl: config?.providers?.datahub?.base_url || "https://user.datahubgh.com/api/external",
+      baseUrl: config?.providers?.datahub?.base_url || DATAHUB_DEFAULT_BASE_URL,
     });
   }
 

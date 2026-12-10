@@ -11,6 +11,7 @@ import { TrackOrder } from "@/components/buy/TrackOrder";
 import { OrderSummary } from "@/components/buy/OrderSummary";
 import { formatGHS, isSamePhoneNumber } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { mtnInstantCapacityGb } from "@/lib/mtnInstant";
 import { LoadingScreen } from "@/components/ui/LoadingScreen";
 import {
   Store,
@@ -74,6 +75,8 @@ export default function AgentStorePage() {
   const [selectedBundle, setSelectedBundle] = useState<BundleRow | null>(null);
   const [categoryFilter, setCategoryFilter] = useState<"all" | "non-expiry" | "monthly">("all");
   const [phone, setPhone] = useState(profile?.phone || "");
+  const [recipientIsMtnInstantEligible, setRecipientIsMtnInstantEligible] = useState<boolean | null>(null);
+  const selectedMtnInstantCapacityGb = mtnInstantCapacityGb(selectedNetwork?.code, selectedBundle);
   const [momoNumber, setMomoNumber] = useState("");
   const [momoNetwork, setMomoNetwork] = useState<string>("MTN");
   const [email, setEmail] = useState(profile?.email || "");
@@ -1244,6 +1247,8 @@ export default function AgentStorePage() {
               onChange={setPhone}
               networkCode={selectedNetwork?.code}
               label="Recipient Phone (Who is receiving data?)"
+              mtnInstantCapacityGb={selectedMtnInstantCapacityGb}
+              onMtnInstantEligibilityChange={setRecipientIsMtnInstantEligible}
             />
 
             <div>
@@ -1291,6 +1296,7 @@ export default function AgentStorePage() {
                 !selectedBundle ||
                 phone.replace(/\D/g, "").length < 9 ||
                 (momoNumber.replace(/\D/g, "").length < 9) ||
+                (selectedMtnInstantCapacityGb !== null && recipientIsMtnInstantEligible === false) ||
                 isVerifying
               }
               className="h-12 w-full rounded-xl text-xs font-bold uppercase transition-all duration-300"

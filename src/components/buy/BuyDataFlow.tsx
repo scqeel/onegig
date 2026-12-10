@@ -26,6 +26,7 @@ import { PaymentFailed, PaymentOtp, PaymentProgress, PaymentReceipt } from "@/co
 import { CheckoutSheet, MomoNumberFields, PaymentMethodPicker, VerifiedName } from "@/components/checkout/CheckoutSheet";
 import { CompleteAccountModal } from "@/components/auth/CompleteAccountModal";
 import { isAccountIncomplete } from "@/lib/accountCheck";
+import { mtnInstantCapacityGb } from "@/lib/mtnInstant";
 
 type Phase = "select" | "processing" | "otp" | "polling" | "delivering" | "success" | "error";
 
@@ -159,6 +160,8 @@ export function BuyDataFlow({
   const [recipientAccountName, setRecipientAccountName] = useState<string | null>(null);
   const [isVerifyingRecipient, setIsVerifyingRecipient] = useState(false);
   const [recipientNetworkError, setRecipientNetworkError] = useState<string | null>(null);
+  const [recipientIsMtnInstantEligible, setRecipientIsMtnInstantEligible] = useState<boolean | null>(null);
+  const selectedMtnInstantCapacityGb = mtnInstantCapacityGb(network?.code, bundle);
 
   const getNetworkFromPrefix = (num: string) => {
     const pfx = num.substring(0, 3);
@@ -766,6 +769,7 @@ export function BuyDataFlow({
           !bundle ||
           phone.replace(/\D/g, "").length < 9 ||
           !!recipientNetworkError ||
+          (selectedMtnInstantCapacityGb !== null && recipientIsMtnInstantEligible === false) ||
           (!payWithWallet && !payWithSameNumber && (
             momoNumber.replace(/\D/g, "").length < 9 ||
             isVerifying ||
@@ -786,7 +790,14 @@ export function BuyDataFlow({
         }
       >
         <div>
-          <VerifiedPhoneInput value={phone} onChange={setPhone} networkCode={network?.code} label="Data Recipient" />
+          <VerifiedPhoneInput
+            value={phone}
+            onChange={setPhone}
+            networkCode={network?.code}
+            label="Data Recipient"
+            mtnInstantCapacityGb={selectedMtnInstantCapacityGb}
+            onMtnInstantEligibilityChange={setRecipientIsMtnInstantEligible}
+          />
           {recipientAccountName && !isVerifyingRecipient && !recipientNetworkError && (
             <div className="mt-2"><VerifiedName name={recipientAccountName} /></div>
           )}

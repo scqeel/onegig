@@ -116,6 +116,8 @@ async function syncBackend() {
     // Look for matching existing bundle in DB
     const match = dbBundles.find((r) => {
       if (r.network_id !== netId) return false;
+      // MTN Instant bundles are DataHub-only; SwiftData's regular packages must never overwrite them.
+      if (/\binstant\b/i.test(r.size_label)) return false;
       const matchGb = extractGb(r.size_label);
       if (!matchGb) return false;
       return Math.abs(matchGb - sizeGb) < 0.05;

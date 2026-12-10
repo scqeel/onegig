@@ -64,11 +64,14 @@ Deno.serve(async (req) => {
 
       const { data: bundle, error: bundleErr } = await admin
         .from("bundles")
-        .select("id, base_price, user_price, size_label, network_id")
+        .select("id, base_price, user_price, size_label, network_id, active")
         .eq("id", body.bundle_id)
         .maybeSingle();
 
       if (bundleErr || !bundle) return json({ error: "Bundle not found" }, 404);
+      if (!bundle.active || Number(bundle.base_price) <= 0) {
+        return json({ error: "This bundle is not available right now" }, 400);
+      }
 
       amount = Number(bundle.user_price ?? bundle.base_price);
       let source: "direct" | "agent_store" = "direct";

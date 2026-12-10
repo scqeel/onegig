@@ -1,7 +1,17 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
+import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { sendSMS } from "../_shared/sms.ts";
 import { sendWebPushNotification } from "../_shared/push.ts";
-import { deliverData, normalizePhone } from "../_shared/deliver.ts";
+import { deliverData, isMtnInstantBundle, normalizePhone } from "../_shared/deliver.ts";
+import {
+  MTN_NETWORK_ID,
+  type BundleRecord,
+  checkMtnInstantEligibility,
+  extractGb,
+  fetchMtnInstantSizes,
+  isSameBundleSize,
+  resolveDataHubCredentials,
+  syncMtnInstantBundles,
+} from "../_shared/datahub.ts";
 // Edge Function Auto-Deploy Trigger
 
 const corsHeaders = {
@@ -77,6 +87,20 @@ Deno.serve(async (req) => {
       });
       const verifyData = await verifyRes.json().catch(() => ({ success: false, error: "Failed to parse API response" }));
       return json(verifyData);
+    }
+
+    // Public action: can this number receive the chosen MTN Instant bundle? Always asked of DataHub,
+    // the only provider that sells MTN Instant, whichever provider is active for other data.
+    if (action === "check_instant_eligibility") {
+      const { phone, capacity_gb } = body;
+      const capacityGb = Number(capacity_gb);
+      if (!phone) return json({ success: false, error: "phone is required" }, 400);
+      if (!Number.isFinite(capacityGb) || capacityGb <= 0) {
+        return json({ success: false, error: "capacity_gb must be a positive number" }, 400);
+      }
+
+      const eligibility = await checkMtnInstantEligibility(resolveDataHubCredentials(config), phone, capacityGb);
+      return json({ ...eligibility.body, provider_http_status: eligibility.httpStatus });
     }
 
     // Public action handling for bulk beneficiary-list submission
@@ -549,132 +573,22 @@ Deno.serve(async (req) => {
       });
 
     } else if (action === "get_plans") {
-      let plansUrl = "";
-      if (activeProviderKey === "swiftdata") {
-        plansUrl = `${PROVIDER_BASE_URL.replace(/\/$/, "")}/v1/packages`;
-      } else {
-        plansUrl = `${PROVIDER_BASE_URL.replace(/\/$/, "")}/plans`;
-      }
-
-      const plansRes = await fetch(plansUrl, { headers });
-      const plansData = await plansRes.json().catch(() => ({ success: false }));
-      return json(plansData);
+      const mtnInstantSizes = await fetchMtnInstantSizes(resolveDataHubCredentials(config));
+      const providerPackages = activeProviderKey === "swiftdata"
+        ? await fetchSwiftDataPackages(PROVIDER_BASE_URL, headers)
+        : null;
+      return json({ success: mtnInstantSizes.ok, mtn_instant: mtnInstantSizes, provider_packages: providerPackages });
 
     } else if (action === "sync_plans") {
-      let plansUrl = "";
-      if (activeProviderKey === "swiftdata") {
-        plansUrl = `${PROVIDER_BASE_URL.replace(/\/$/, "")}/v1/packages`;
-      } else {
-        plansUrl = `${PROVIDER_BASE_URL.replace(/\/$/, "")}/plans`;
-      }
+      // DataHub publishes no package list, only its live MTN Instant sizes, so that is all it can sync.
+      // SwiftData publishes its full package list with prices.
+      const mtnInstantSync = await syncMtnInstantBundles(admin, resolveDataHubCredentials(config));
+      const providerPackageSync = activeProviderKey === "swiftdata"
+        ? await syncSwiftDataPackages(admin, PROVIDER_BASE_URL, headers)
+        : null;
 
-      const plansRes = await fetch(plansUrl, { headers });
-      const rawText = await plansRes.text();
-      let plansData: any = null;
-      try {
-        plansData = rawText ? JSON.parse(rawText) : null;
-      } catch (err) {
-        return json({ error: `JSON Parse failed: ${err.message}. Raw: ${rawText.slice(0, 100)}` }, 400);
-      }
-
-      if (!plansRes.ok || !plansData || (activeProviderKey === "swiftdata" ? !plansData.packages : !plansData.plans)) {
-        return json({ error: `Fetch failed with status ${plansRes.status}. Body: ${rawText.slice(0, 150)}` }, 400);
-      }
-
-      // Fetch existing bundles
-      const { data: dbBundles, error: dbErr } = await admin
-        .from("bundles")
-        .select("id, size_label, base_price, active, network_id");
-      if (dbErr || !dbBundles) return json({ error: "Failed to fetch bundles from database" }, 500);
-
-      const items = activeProviderKey === "swiftdata" ? plansData.packages : plansData.plans;
-      const upsertData: any[] = [];
-
-      for (const pkg of items) {
-        let netCode = "";
-        let sizeGb = 0;
-        let price = 0;
-
-        if (activeProviderKey === "swiftdata") {
-          netCode = pkg.network;
-          sizeGb = Number(pkg.size_gb);
-          price = Number(pkg.price);
-        } else {
-          if (pkg.is_unavailable) continue;
-          netCode = pkg.network;
-          const parsedGb = extractGb(pkg.package_size);
-          if (parsedGb === null) continue;
-          sizeGb = parsedGb;
-          price = Number(pkg.api_price);
-        }
-
-        const netId = getNetworkId(netCode);
-        if (!netId) continue;
-
-        // Find matching bundle in DB
-        const match = dbBundles.find((r: any) => {
-          if (r.network_id !== netId) return false;
-          const matchGb = r.size_label.match(/(\d+(?:\.\d+)?)\s*(gb)/i);
-          if (!matchGb) return false;
-          const dbGb = Number(matchGb[1]);
-          if (Math.abs(dbGb - sizeGb) > 0.05) return false;
-
-          // For AirtelTigo on swiftdata, match iShare vs Bigtime
-          if (activeProviderKey === "swiftdata" && netId === "95d17299-3cd8-4d15-9d3e-47009ee8edda") {
-            const isIShareDb = r.size_label.toLowerCase().includes("ishare");
-            const isISharePkg = netCode === "at_ishare";
-            return isIShareDb === isISharePkg;
-          }
-          return true;
-        });
-
-        const labelPrefix = getPrettyNetworkName(netCode);
-        const prettyLabel = activeProviderKey === "swiftdata" 
-          ? `${sizeGb}GB Non-Expiry (${labelPrefix})`
-          : `${pkg.package_size} Non-Expiry`;
-
-        const sizeMb = Math.round(sizeGb * 1000);
-        const item: any = {
-          network_id: netId,
-          size_label: prettyLabel,
-          size_mb: sizeMb,
-          base_price: price,
-          active: true,
-        };
-
-        if (match) {
-          item.id = match.id;
-        } else {
-          item.id = crypto.randomUUID();
-          item.user_price = price + (activeProviderKey === "swiftdata" ? 0.50 : 1.00);
-          item.sort_order = 10;
-        }
-
-        upsertData.push(item);
-      }
-
-      // Upsert bundles
-      if (upsertData.length > 0) {
-        const { error: upsertErr } = await admin.from("bundles").upsert(upsertData);
-        if (upsertErr) return json({ error: `Failed to upsert bundles: ${upsertErr.message}` }, 500);
-      }
-
-      // Deactivate other bundles of MTN, Telecel, AirtelTigo
-      const activeUpsertedIds = upsertData.map(d => d.id);
-      const inactiveBundles = dbBundles.filter((r: any) => 
-        ["ee41ae80-e124-4cf7-8007-ef26c99e6be7", "a169c4f5-de22-4a3e-b6b1-05635ac10c1d", "95d17299-3cd8-4d15-9d3e-47009ee8edda"].includes(r.network_id) &&
-        !activeUpsertedIds.includes(r.id)
-      );
-
-      if (inactiveBundles.length > 0) {
-        const { error: deacErr } = await admin
-          .from("bundles")
-          .update({ active: false })
-          .in("id", inactiveBundles.map(r => r.id));
-        if (deacErr) return json({ error: `Failed to deactivate old bundles: ${deacErr.message}` }, 500);
-      }
-
-      return json({ success: true, count: upsertData.length, deactivated: inactiveBundles.length });
+      const everySyncSucceeded = mtnInstantSync.ok && (providerPackageSync?.ok ?? true);
+      return json({ success: everySyncSucceeded, mtn_instant: mtnInstantSync, provider_packages: providerPackageSync });
 
     } else if (action === "wallet_transfer") {
       const { from, to, amount } = body;
@@ -995,20 +909,16 @@ Deno.serve(async (req) => {
   }
 });
 
-function extractGb(label: string): number | null {
-  const match = String(label).match(/(\d+(?:\.\d+)?)\s*(gb)/i);
-  if (match) return Number(match[1]);
-  const matchMb = String(label).match(/(\d+(?:\.\d+)?)\s*(mb)/i);
-  if (matchMb) return Number(matchMb[1]) / 1024;
-  return null;
-}
+const TELECEL_NETWORK_ID = "a169c4f5-de22-4a3e-b6b1-05635ac10c1d";
+const AIRTELTIGO_NETWORK_ID = "95d17299-3cd8-4d15-9d3e-47009ee8edda";
+const PROVIDER_SYNCED_NETWORK_IDS = [MTN_NETWORK_ID, TELECEL_NETWORK_ID, AIRTELTIGO_NETWORK_ID];
 
 function getNetworkId(netCode: string): string | null {
   const normalized = String(netCode).toLowerCase();
-  if (normalized === "yello" || normalized === "mtn") return "ee41ae80-e124-4cf7-8007-ef26c99e6be7";
-  if (normalized === "telecel" || normalized === "red") return "a169c4f5-de22-4a3e-b6b1-05635ac10c1d";
+  if (normalized === "yello" || normalized === "mtn") return MTN_NETWORK_ID;
+  if (normalized === "telecel" || normalized === "red") return TELECEL_NETWORK_ID;
   if (normalized === "at_ishare" || normalized === "at_bigtime" || normalized === "blue" || normalized === "at") {
-    return "95d17299-3cd8-4d15-9d3e-47009ee8edda";
+    return AIRTELTIGO_NETWORK_ID;
   }
   return null;
 }
@@ -1021,4 +931,91 @@ function getPrettyNetworkName(netCode: string): string {
   if (normalized === "at_bigtime") return "AirtelTigo Bigtime";
   if (normalized === "blue" || normalized === "at") return "AirtelTigo";
   return "Unknown";
+}
+
+async function fetchSwiftDataPackages(providerBaseUrl: string, providerHeaders: Record<string, string>) {
+  const packagesResponse = await fetch(`${providerBaseUrl.replace(/\/$/, "")}/v1/packages`, { headers: providerHeaders });
+  const rawResponseText = await packagesResponse.text();
+  let packagesBody: any = null;
+  try {
+    packagesBody = rawResponseText ? JSON.parse(rawResponseText) : null;
+  } catch (parseError: any) {
+    return { ok: false as const, error: `SwiftData returned invalid JSON (${parseError.message}): ${rawResponseText.slice(0, 100)}` };
+  }
+  if (!packagesResponse.ok || !Array.isArray(packagesBody?.packages)) {
+    return { ok: false as const, error: `SwiftData package fetch failed with HTTP ${packagesResponse.status}: ${rawResponseText.slice(0, 150)}` };
+  }
+  return { ok: true as const, packages: packagesBody.packages as any[] };
+}
+
+/** Mirrors SwiftData's priced package list into the bundles table. MTN Instant bundles are DataHub-only and left alone. */
+async function syncSwiftDataPackages(
+  admin: SupabaseClient<any, "public", any>,
+  providerBaseUrl: string,
+  providerHeaders: Record<string, string>,
+) {
+  const packagesResult = await fetchSwiftDataPackages(providerBaseUrl, providerHeaders);
+  if (!packagesResult.ok) return { ok: false, error: packagesResult.error };
+
+  const { data: allBundles, error: bundlesError } = await admin
+    .from("bundles")
+    .select("id, network_id, size_label, size_mb, base_price, user_price, active");
+  if (bundlesError || !allBundles) return { ok: false, error: "Failed to load bundles from the database." };
+
+  const swiftDataManagedBundles = (allBundles as BundleRecord[]).filter(
+    (bundle) => !(bundle.network_id === MTN_NETWORK_ID && isMtnInstantBundle("MTN", bundle.size_label)),
+  );
+  const bundlesToUpsert: any[] = [];
+
+  for (const swiftDataPackage of packagesResult.packages) {
+    const packageNetworkCode = String(swiftDataPackage.network || "");
+    const packageSizeGb = Number(swiftDataPackage.size_gb);
+    const packagePrice = Number(swiftDataPackage.price);
+    const networkId = getNetworkId(packageNetworkCode);
+    if (!networkId || !Number.isFinite(packageSizeGb) || !Number.isFinite(packagePrice)) continue;
+
+    const matchingBundle = swiftDataManagedBundles.find((bundle) => {
+      if (bundle.network_id !== networkId) return false;
+      const labelSizeGb = extractGb(bundle.size_label);
+      if (labelSizeGb === null || !isSameBundleSize(labelSizeGb, packageSizeGb)) return false;
+      if (networkId === AIRTELTIGO_NETWORK_ID) {
+        const bundleIsIShare = bundle.size_label.toLowerCase().includes("ishare");
+        return bundleIsIShare === (packageNetworkCode === "at_ishare");
+      }
+      return true;
+    });
+
+    const bundleToUpsert: any = {
+      id: matchingBundle?.id ?? crypto.randomUUID(),
+      network_id: networkId,
+      size_label: `${packageSizeGb}GB Non-Expiry (${getPrettyNetworkName(packageNetworkCode)})`,
+      size_mb: Math.round(packageSizeGb * 1000),
+      base_price: packagePrice,
+      active: true,
+    };
+    if (!matchingBundle) {
+      bundleToUpsert.user_price = packagePrice + 0.5;
+      bundleToUpsert.sort_order = 10;
+    }
+    bundlesToUpsert.push(bundleToUpsert);
+  }
+
+  if (bundlesToUpsert.length > 0) {
+    const { error: upsertError } = await admin.from("bundles").upsert(bundlesToUpsert);
+    if (upsertError) return { ok: false, error: `Failed to upsert bundles: ${upsertError.message}` };
+  }
+
+  const upsertedBundleIds = new Set(bundlesToUpsert.map((bundle) => bundle.id));
+  const bundlesNoLongerOffered = swiftDataManagedBundles.filter(
+    (bundle) => PROVIDER_SYNCED_NETWORK_IDS.includes(bundle.network_id) && bundle.active && !upsertedBundleIds.has(bundle.id),
+  );
+  if (bundlesNoLongerOffered.length > 0) {
+    const { error: deactivateError } = await admin
+      .from("bundles")
+      .update({ active: false })
+      .in("id", bundlesNoLongerOffered.map((bundle) => bundle.id));
+    if (deactivateError) return { ok: false, error: `Failed to deactivate old bundles: ${deactivateError.message}` };
+  }
+
+  return { ok: true, upserted: bundlesToUpsert.length, deactivated: bundlesNoLongerOffered.length };
 }

@@ -77,26 +77,6 @@ function toSizeGb(sizeLabel: string | null | undefined, sizeMb: number): number 
   return Number(sizeMb) / 1024;
 }
 
-function toDataHubNetworkKey(networkCode: string, sizeLabel?: string | null): string {
-  const net = String(networkCode || "").toUpperCase();
-  const label = String(sizeLabel || "").toLowerCase();
-  if (net === "MTN") {
-    if (label.includes("express") || label.includes("xpress")) {
-      return "MTN_XPRESS";
-    }
-    return "YELLO";
-  }
-  if (net === "TELECEL" || net === "VODAFONE") {
-    return "TELECEL";
-  }
-  if (net === "AT" || net === "AIRTELTIGO") {
-    if (label.includes("bigtime") || label.includes("big time")) {
-      return "AT_BIGTIME";
-    }
-    return "AT_PREMIUM";
-  }
-  return "YELLO";
-}
 
 async function deliverData(
   admin: ReturnType<typeof createClient>,
@@ -532,8 +512,11 @@ Deno.serve(async (req) => {
       bundle_id = body.bundle_id;
       if (!bundle_id) return json({ ok: false, error: "Missing required bundle_id" }, 200);
       
-      const { data: bundle } = await admin.from("bundles").select("base_price, user_price").eq("id", bundle_id).maybeSingle();
+      const { data: bundle } = await admin.from("bundles").select("base_price, user_price, active").eq("id", bundle_id).maybeSingle();
       if (!bundle) return json({ ok: false, error: "Bundle not found" }, 200);
+      if (!bundle.active || Number(bundle.base_price) <= 0) {
+        return json({ ok: false, error: "This bundle is not available right now" }, 200);
+      }
 
       sellPrice = Number(bundle.user_price ?? bundle.base_price);
       

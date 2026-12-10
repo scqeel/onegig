@@ -165,7 +165,11 @@ describe("full games", () => {
         // The strategy reads the computer's hand, so mirror the hands to let it play the human side too.
         const viewFromMover: SparGameState =
           playerToMove === "computer" ? gameState : { ...gameState, hands: { human: gameState.hands.computer, computer: gameState.hands.human } };
-        const chosenCard = chooseComputerCard(viewFromMover, seed % 3 === 0 ? "easy" : "normal", randomNumberGenerator);
+        const chosenCard = chooseComputerCard(
+          viewFromMover,
+          seed % 3 === 0 ? "easy" : seed % 3 === 1 ? "medium" : "hard",
+          randomNumberGenerator,
+        );
         const nextState = applyCardPlay(gameState, playerToMove, chosenCard);
         expect(nextState).not.toBe(gameState);
         gameState = nextState;

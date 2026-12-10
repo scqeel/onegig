@@ -10,7 +10,6 @@ import {
   Package, 
   Percent, 
   Plus, 
-  RefreshCw, 
   Save, 
   Search, 
   Settings, 
@@ -24,6 +23,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
 import { formatGHS } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { MtnInstantPricingCard } from "@/components/admin/MtnInstantPricingCard";
 
 function LoadingCard({ text }: { text: string }) {
   return (
@@ -34,71 +34,10 @@ function LoadingCard({ text }: { text: string }) {
   );
 }
 
-interface ProviderPlanSyncSummary {
-  succeeded: boolean;
-  lines: string[];
-  bundlesNeedingPrices: string[];
-}
-
-/** Turns the sync_plans response into short sentences for the admin. */
-function summarizeProviderPlanSync(syncResponse: any): ProviderPlanSyncSummary {
-  const lines: string[] = [];
-  const mtnInstantSync = syncResponse?.mtn_instant;
-  const providerPackageSync = syncResponse?.provider_packages;
-
-  if (mtnInstantSync?.ok) {
-    lines.push(`MTN Instant: DataHub offers ${mtnInstantSync.available_sizes_gb.map((sizeGb: number) => `${sizeGb}GB`).join(", ")}.`);
-    if (mtnInstantSync.created.length > 0) lines.push(`Added ${mtnInstantSync.created.length} new bundle(s), switched off until priced.`);
-    if (mtnInstantSync.deactivated.length > 0) lines.push(`Switched off ${mtnInstantSync.deactivated.join(", ")} (no longer offered).`);
-  } else if (mtnInstantSync?.error) {
-    lines.push(`MTN Instant: ${mtnInstantSync.error}`);
-  }
-
-  if (providerPackageSync?.ok) {
-    lines.push(`SwiftData: updated ${providerPackageSync.upserted} bundle(s), switched off ${providerPackageSync.deactivated}.`);
-  } else if (providerPackageSync?.error) {
-    lines.push(`SwiftData: ${providerPackageSync.error}`);
-  }
-
-  return {
-    succeeded: Boolean(syncResponse?.success),
-    lines,
-    bundlesNeedingPrices: mtnInstantSync?.ok ? mtnInstantSync.needs_pricing : [],
-  };
-}
-
 export function AdminPricingTab() {
   const qc = useQueryClient();
   const { toast } = useToast();
   
-  const [isSyncingProviderPlans, setIsSyncingProviderPlans] = useState(false);
-  const [lastProviderPlanSync, setLastProviderPlanSync] = useState<ProviderPlanSyncSummary | null>(null);
-
-  const syncProviderPlans = async () => {
-    setIsSyncingProviderPlans(true);
-    try {
-      const { data: syncResponse, error: invokeError } = await supabase.functions.invoke("admin-provider-action", {
-        body: { action: "sync_plans" },
-      });
-      if (invokeError || syncResponse?.error) {
-        throw new Error(invokeError?.message || syncResponse?.error);
-      }
-
-      const syncSummary = summarizeProviderPlanSync(syncResponse);
-      setLastProviderPlanSync(syncSummary);
-      qc.invalidateQueries({ queryKey: ["admin-pricing"] });
-      toast({
-        title: syncSummary.succeeded ? "Provider plans synced" : "Provider plan sync finished with problems",
-        description: syncSummary.lines.join(" "),
-        variant: syncSummary.succeeded ? "default" : "destructive",
-      });
-    } catch (syncError: any) {
-      toast({ title: "Plan sync failed", description: syncError.message, variant: "destructive" });
-    } finally {
-      setIsSyncingProviderPlans(false);
-    }
-  };
-
   // Data bundle creation/editing state
   const [form, setForm] = useState({ 
     network_id: "", 
@@ -399,40 +338,7 @@ export function AdminPricingTab() {
         </div>
       </div>
 
-      {/* Provider plan sync */}
-      <div className="rounded-2xl border border-border bg-card p-5 shadow-soft">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h2 className="flex items-center gap-2 text-base font-bold tracking-tight text-foreground">
-              <RefreshCw className="h-4 w-4 text-primary" /> Sync Provider Plans
-            </h2>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              Adds the MTN Instant sizes DataHub currently offers and switches off withdrawn ones. New bundles start switched off at GHS 0 — set their prices, then switch them on.
-            </p>
-          </div>
-          <Button
-            onClick={syncProviderPlans}
-            disabled={isSyncingProviderPlans}
-            className="h-10 shrink-0 rounded-xl text-xs font-semibold"
-          >
-            {isSyncingProviderPlans ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-1.5 h-4 w-4" />}
-            {isSyncingProviderPlans ? "Syncing..." : "Sync Now"}
-          </Button>
-        </div>
-
-        {lastProviderPlanSync && (
-          <div className="mt-4 space-y-1 rounded-xl border border-border bg-secondary/30 p-3 text-xs text-muted-foreground">
-            {lastProviderPlanSync.lines.map((summaryLine) => (
-              <p key={summaryLine}>{summaryLine}</p>
-            ))}
-            {lastProviderPlanSync.bundlesNeedingPrices.length > 0 && (
-              <p className="font-semibold text-amber-600 dark:text-amber-400">
-                Needs prices before switching on: {lastProviderPlanSync.bundlesNeedingPrices.join(", ")}
-              </p>
-            )}
-          </div>
-        )}
-      </div>
+      <MtnInstantPricingCard bundles={bundles} networks={networks} />
 
       {/* Package Creation & Editor Form */}
       <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-soft">

@@ -130,18 +130,83 @@ export async function checkMtnInstantEligibility(
   }
 }
 
+export const MTN_INSTANT_PRICING_SETTINGS_KEY = "mtn_instant_pricing";
+
+/** Stored in app_settings under MTN_INSTANT_PRICING_SETTINGS_KEY; edited on the admin Pricing tab. */
+export interface MtnInstantPricingSettings {
+  /** DataHub's cost per bundle, keyed by size in GB (e.g. { "1": 5.5, "2": 10.8 }). */
+  costs_by_size_gb: Record<string, number>;
+  /** Added to the cost to give the agent (wholesale) price: bundles.base_price. */
+  agent_markup: number;
+  /** Added to the cost to give the admin (customer) price: bundles.user_price. */
+  admin_markup: number;
+}
+
+export const DEFAULT_MTN_INSTANT_PRICING: MtnInstantPricingSettings = {
+  costs_by_size_gb: {},
+  agent_markup: 0.5,
+  admin_markup: 1,
+};
+
+function roundToPesewas(amountInCedis: number): number {
+  return Math.round(amountInCedis * 100) / 100;
+}
+
+/** Reads the stored setting, dropping anything that is not a usable non-negative number. */
+export function readMtnInstantPricing(storedValue: unknown): MtnInstantPricingSettings {
+  const storedPricing = (storedValue ?? {}) as Partial<MtnInstantPricingSettings>;
+  const readMarkup = (storedMarkup: unknown, fallbackMarkup: number) => {
+    const markup = Number(storedMarkup);
+    return Number.isFinite(markup) && markup >= 0 ? markup : fallbackMarkup;
+  };
+
+  const costsBySizeGb: Record<string, number> = {};
+  for (const [sizeKey, storedCost] of Object.entries(storedPricing.costs_by_size_gb ?? {})) {
+    const sizeGb = Number(sizeKey);
+    const cost = Number(storedCost);
+    if (Number.isFinite(sizeGb) && sizeGb > 0 && Number.isFinite(cost) && cost > 0) {
+      costsBySizeGb[String(sizeGb)] = cost;
+    }
+  }
+
+  return {
+    costs_by_size_gb: costsBySizeGb,
+    agent_markup: readMarkup(storedPricing.agent_markup, DEFAULT_MTN_INSTANT_PRICING.agent_markup),
+    admin_markup: readMarkup(storedPricing.admin_markup, DEFAULT_MTN_INSTANT_PRICING.admin_markup),
+  };
+}
+
+/** Agent and admin prices for one size, or null when no cost has been entered for it. */
+export function priceMtnInstantBundle(
+  pricing: MtnInstantPricingSettings,
+  sizeGb: number,
+): { base_price: number; user_price: number } | null {
+  const matchingSizeKey = Object.keys(pricing.costs_by_size_gb).find((sizeKey) => isSameBundleSize(Number(sizeKey), sizeGb));
+  if (matchingSizeKey === undefined) return null;
+
+  const cost = pricing.costs_by_size_gb[matchingSizeKey];
+  return {
+    base_price: roundToPesewas(cost + pricing.agent_markup),
+    user_price: roundToPesewas(cost + pricing.admin_markup),
+  };
+}
+
 /**
- * Makes the MTN Instant bundles match DataHub's live list of sizes:
- * - a size DataHub offers that has no bundle yet is created inactive and unpriced, for an admin to price and switch on;
+ * Makes the MTN Instant bundles match DataHub's live list of sizes and the admin's pricing:
+ * - a size with a cost entered gets agent price = cost + agent markup and admin price = cost + admin markup, and is switched on;
+ * - a size DataHub offers with no cost entered is created switched off at GHS 0, or left as it is if it already exists;
  * - an active MTN Instant bundle whose size DataHub no longer offers is switched off.
- * Prices and the active flag of offered bundles are left to the admin.
  */
 export async function syncMtnInstantBundles(
   admin: SupabaseClient<any, "public", any>,
   datahubCredentials: DataHubCredentials,
+  pricing: MtnInstantPricingSettings = DEFAULT_MTN_INSTANT_PRICING,
 ) {
   if (!datahubCredentials.apiKey) {
     return { ok: false, error: "DataHub API key is not configured, so MTN Instant was not synced." };
+  }
+  if (pricing.admin_markup < pricing.agent_markup) {
+    return { ok: false, error: "The admin markup must be at least the agent markup, or customers would pay less than agents." };
   }
 
   const sizesResult = await fetchMtnInstantSizes(datahubCredentials);
@@ -159,13 +224,18 @@ export async function syncMtnInstantBundles(
   const existingInstantBundles = (mtnBundles as BundleRecord[]).filter((bundle) => isMtnInstantBundle("MTN", bundle.size_label));
   const offeredInstantBundleIds = new Set<string>();
   const instantBundlesToCreate: Omit<BundleRecord, "id">[] = [];
+  const instantBundlesToReprice: { id: string; size_label: string; base_price: number; user_price: number }[] = [];
   const bundleLabelsNeedingPrices: string[] = [];
 
   for (const offeredSizeGb of sizesResult.sizesGb) {
+    const sizePrices = priceMtnInstantBundle(pricing, offeredSizeGb);
     const existingBundle = existingInstantBundles.find((bundle) => isSameBundleSize(bundleSizeGb(bundle), offeredSizeGb));
+
     if (existingBundle) {
       offeredInstantBundleIds.add(existingBundle.id);
-      if (Number(existingBundle.base_price) <= 0 || Number(existingBundle.user_price) <= 0) {
+      if (sizePrices) {
+        instantBundlesToReprice.push({ id: existingBundle.id, size_label: existingBundle.size_label, ...sizePrices });
+      } else if (Number(existingBundle.base_price) <= 0 || Number(existingBundle.user_price) <= 0) {
         bundleLabelsNeedingPrices.push(existingBundle.size_label);
       }
       continue;
@@ -176,11 +246,11 @@ export async function syncMtnInstantBundles(
       network_id: MTN_NETWORK_ID,
       size_label: newBundleLabel,
       size_mb: Math.round(offeredSizeGb * 1000),
-      base_price: 0,
-      user_price: 0,
-      active: false,
+      base_price: sizePrices?.base_price ?? 0,
+      user_price: sizePrices?.user_price ?? 0,
+      active: sizePrices !== null,
     });
-    bundleLabelsNeedingPrices.push(newBundleLabel);
+    if (!sizePrices) bundleLabelsNeedingPrices.push(newBundleLabel);
   }
 
   if (instantBundlesToCreate.length > 0) {
@@ -188,6 +258,14 @@ export async function syncMtnInstantBundles(
       .from("bundles")
       .insert(instantBundlesToCreate.map((bundle) => ({ ...bundle, sort_order: 10 })));
     if (createError) return { ok: false, error: `Failed to create MTN Instant bundles: ${createError.message}` };
+  }
+
+  for (const bundleToReprice of instantBundlesToReprice) {
+    const { error: repriceError } = await admin
+      .from("bundles")
+      .update({ base_price: bundleToReprice.base_price, user_price: bundleToReprice.user_price, active: true })
+      .eq("id", bundleToReprice.id);
+    if (repriceError) return { ok: false, error: `Failed to price ${bundleToReprice.size_label}: ${repriceError.message}` };
   }
 
   const withdrawnInstantBundles = existingInstantBundles.filter(
@@ -201,10 +279,16 @@ export async function syncMtnInstantBundles(
     if (deactivateError) return { ok: false, error: `Failed to switch off withdrawn MTN Instant bundles: ${deactivateError.message}` };
   }
 
+  const pricedBundleLabels = [
+    ...instantBundlesToCreate.filter((bundle) => bundle.active).map((bundle) => bundle.size_label),
+    ...instantBundlesToReprice.map((bundle) => bundle.size_label),
+  ];
+
   return {
     ok: true,
     available_sizes_gb: sizesResult.sizesGb,
     created: instantBundlesToCreate.map((bundle) => bundle.size_label),
+    priced: pricedBundleLabels,
     deactivated: withdrawnInstantBundles.map((bundle) => bundle.size_label),
     needs_pricing: bundleLabelsNeedingPrices,
   };

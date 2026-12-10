@@ -3,12 +3,14 @@ import { sendSMS } from "../_shared/sms.ts";
 import { sendWebPushNotification } from "../_shared/push.ts";
 import { deliverData, isMtnInstantBundle, normalizePhone } from "../_shared/deliver.ts";
 import {
+  MTN_INSTANT_PRICING_SETTINGS_KEY,
   MTN_NETWORK_ID,
   type BundleRecord,
   checkMtnInstantEligibility,
   extractGb,
   fetchMtnInstantSizes,
   isSameBundleSize,
+  readMtnInstantPricing,
   resolveDataHubCredentials,
   syncMtnInstantBundles,
 } from "../_shared/datahub.ts";
@@ -582,7 +584,16 @@ Deno.serve(async (req) => {
     } else if (action === "sync_plans") {
       // DataHub publishes no package list, only its live MTN Instant sizes, so that is all it can sync.
       // SwiftData publishes its full package list with prices.
-      const mtnInstantSync = await syncMtnInstantBundles(admin, resolveDataHubCredentials(config));
+      const { data: mtnInstantPricingRow } = await admin
+        .from("app_settings")
+        .select("value")
+        .eq("key", MTN_INSTANT_PRICING_SETTINGS_KEY)
+        .maybeSingle();
+      const mtnInstantSync = await syncMtnInstantBundles(
+        admin,
+        resolveDataHubCredentials(config),
+        readMtnInstantPricing(mtnInstantPricingRow?.value),
+      );
       const providerPackageSync = activeProviderKey === "swiftdata"
         ? await syncSwiftDataPackages(admin, PROVIDER_BASE_URL, headers)
         : null;

@@ -1,5 +1,5 @@
-import { useEffect, useState, type CSSProperties } from "react";
-import { Bot, Eye, RotateCw, Shuffle, Sparkles, User, Volume2, VolumeX } from "lucide-react";
+import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { Bot, Eye, Mic, RotateCw, Shuffle, Sparkles, User, Volume2, VolumeX } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import {
@@ -184,6 +184,14 @@ function CenterDeckStage({
         </div>
       )}
 
+      {stage === "readyToDeal" && !canInteractiveDeal && (
+        <p className="rounded-full bg-black/35 px-3.5 py-1 text-xs font-semibold text-amber-100">
+          {hasShuffled
+            ? `${dealerLabel.replace(/ is$/, "")} shuffled! Waiting for Deal…`
+            : `Waiting for ${dealerLabel.replace(/ is$/, "")} to shuffle…`}
+        </p>
+      )}
+
       {stage === "shuffling" && (
         <p className="rounded-full bg-black/30 px-3.5 py-1 text-xs font-semibold text-white">
           {dealerLabel} shuffling the deck…
@@ -265,6 +273,9 @@ export function SparTable({
   onNextHand,
   isSpectator = false,
   spectatorCount = 0,
+  liveSpeakerNames = [],
+  floatingBubble = null,
+  footerSlot,
 }: {
   gameState: SparGameState;
   trickFeedback: TrickFeedback | null;
@@ -288,6 +299,9 @@ export function SparTable({
   onNextHand?: () => void;
   isSpectator?: boolean;
   spectatorCount?: number;
+  liveSpeakerNames?: string[];
+  floatingBubble?: { sender: string; text: string; isReaction?: boolean } | null;
+  footerSlot?: ReactNode;
 }) {
   const [followHint, setFollowHint] = useState<string | null>(null);
 
@@ -369,6 +383,12 @@ export function SparTable({
             {spectatorCount > 0 && (
               <span className="inline-flex items-center gap-1 rounded-full bg-black/30 px-2 py-0.5 text-[10px] font-bold text-sky-200">
                 <Eye className="h-3 w-3" /> {spectatorCount}
+              </span>
+            )}
+            {liveSpeakerNames.length > 0 && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-400/20 px-2 py-0.5 text-[10px] font-bold text-emerald-200 ring-1 ring-emerald-300/40">
+                <Mic className="h-3 w-3 animate-pulse text-emerald-300" />
+                <span className="max-w-[90px] truncate">{liveSpeakerNames.join(", ")}</span>
               </span>
             )}
             {onToggleMute && (
@@ -587,6 +607,18 @@ export function SparTable({
           </div>
         </div>
 
+        {/* Floating Live Chat / Reaction Bubble directly on the playground felt */}
+        {floatingBubble && (
+          <div className="pointer-events-none absolute left-3 top-12 z-20 max-w-[78%] animate-in fade-in slide-in-from-bottom-2 duration-200">
+            <div className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-black/55 px-3 py-1 text-[11px] text-white shadow-lg backdrop-blur-sm">
+              <span className="font-bold text-amber-300">{floatingBubble.sender}:</span>
+              <span className={cn("truncate", floatingBubble.isReaction ? "text-base leading-none" : "font-medium")}>
+                {floatingBubble.text}
+              </span>
+            </div>
+          </div>
+        )}
+
         {/* In-Table Hand Complete Overlay Card */}
         {handOverlayResult && gameState.phase === "handOver" && onNextHand && (
           <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px] animate-in fade-in duration-200">
@@ -640,6 +672,7 @@ export function SparTable({
         )}
       </div>
       <div className={cn("h-1.5", KENTE_STRIPE)} />
+      {footerSlot}
     </div>
   );
 }

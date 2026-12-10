@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Loader2, MessageSquare, Mic, Send, Square, Volume2, VolumeX, X } from "lucide-react";
+import { Loader2, MessageSquare, Mic, MicOff, Radio, Send, Square, Volume2, VolumeX, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { supabase } from "@/integrations/supabase/client";
@@ -11,6 +11,7 @@ import {
   uploadSparVoiceNote,
   type SparRoomMessageRow,
 } from "@/lib/spar/sparSocial";
+import type { OpenMicPeer } from "@/lib/spar/useSparOpenMic";
 
 const QUICK_REACTIONS = ["🔥", "👏", "😂", "😱", "6️⃣", "🃏"];
 const MAX_VOICE_SECONDS = 15;
@@ -19,10 +20,23 @@ export function SparTableChat({
   roomId,
   senderKey,
   senderName,
+  onLatestMessage,
+  openMic,
+  className,
 }: {
   roomId: string;
   senderKey: string;
   senderName: string;
+  onLatestMessage?: (msg: SparRoomMessageRow) => void;
+  openMic?: {
+    micActive: boolean;
+    connecting: boolean;
+    micLevel: number;
+    micError: string | null;
+    liveSpeakers: OpenMicPeer[];
+    toggleOpenMic: () => void;
+  };
+  className?: string;
 }) {
   const { toast } = useToast();
   const [messages, setMessages] = useState<SparRoomMessageRow[]>([]);
@@ -49,6 +63,7 @@ export function SparTableChat({
       if (seenIdsRef.current.has(msg.id)) return;
       seenIdsRef.current.add(msg.id);
       setMessages((prev) => [...prev.slice(-79), msg]);
+      onLatestMessage?.(msg);
 
       if (playIfRemoteVoice && autoPlayVoice && msg.kind === "voice" && msg.audio_url && msg.sender_key !== senderKey) {
         try {
@@ -59,7 +74,7 @@ export function SparTableChat({
         }
       }
     },
-    [autoPlayVoice, senderKey],
+    [autoPlayVoice, onLatestMessage, senderKey],
   );
 
   // Initial fetch + Realtime subscription + 4s fallback poll
@@ -257,34 +272,107 @@ export function SparTableChat({
   };
 
   return (
-    <section className="overflow-hidden rounded-2xl border border-border bg-card shadow-soft">
-      {/* Header */}
-      <div className="flex items-center justify-between gap-2 border-b border-border bg-secondary/40 px-3.5 py-2.5">
-        <div className="flex items-center gap-2 text-xs font-bold text-foreground">
-          <MessageSquare className="h-3.5 w-3.5 text-primary" />
+    <section
+      className={cn(
+        "flex flex-col overflow-hidden rounded-2xl border border-emerald-950/35 bg-card shadow-xl",
+        className,
+      )}
+    >
+      {/* Tabletop Chat & Open Mic Header */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-900/30 bg-emerald-950 px-3.5 py-2.5 text-white">
+        <div className="flex items-center gap-2 text-xs font-extrabold">
+          <MessageSquare className="h-3.5 w-3.5 text-emerald-300" />
           <span>Table Chat & Voice</span>
-          <span className="rounded-full bg-secondary px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">
+          <span className="rounded-full bg-white/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-100">
             {messages.length}
           </span>
         </div>
-        <button
-          type="button"
-          onClick={() => setAutoPlayVoice((v) => !v)}
-          className={cn(
-            "inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-bold transition-colors",
-            autoPlayVoice
-              ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
-              : "border-border bg-background text-muted-foreground",
+        <div className="flex items-center gap-1.5">
+          {openMic && (
+            <button
+              type="button"
+              disabled={openMic.connecting}
+              onClick={openMic.toggleOpenMic}
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[10px] font-extrabold transition-all",
+                openMic.micActive
+                  ? "bg-emerald-400 text-slate-950 shadow-md ring-2 ring-emerald-300/60"
+                  : "bg-white/15 text-white hover:bg-white/25",
+              )}
+              title={openMic.micActive ? "Turn off live Open Mic" : "Turn on live Open Mic to talk at the table"}
+            >
+              {openMic.connecting ? (
+                <Loader2 className="h-3 w-3 animate-spin" />
+              ) : openMic.micActive ? (
+                <Mic className="h-3 w-3 animate-pulse" />
+              ) : (
+                <MicOff className="h-3 w-3" />
+              )}
+              <span>{openMic.micActive ? "Open Mic ON" : "Open Mic"}</span>
+            </button>
           )}
-          title="Automatically play incoming voice notes"
-        >
-          {autoPlayVoice ? <Volume2 className="h-3 w-3" /> : <VolumeX className="h-3 w-3" />}
-          <span>{autoPlayVoice ? "Voice Auto-Play" : "Voice Muted"}</span>
-        </button>
+          <button
+            type="button"
+            onClick={() => setAutoPlayVoice((v) => !v)}
+            className={cn(
+              "inline-flex items-center gap-1 rounded-full px-2 py-1 text-[10px] font-bold transition-colors",
+              autoPlayVoice
+                ? "bg-white/15 text-emerald-200 hover:bg-white/25"
+                : "bg-white/10 text-white/60 hover:bg-white/20",
+            )}
+            title="Automatically play incoming voice notes"
+          >
+            {autoPlayVoice ? <Volume2 className="h-3 w-3" /> : <VolumeX className="h-3 w-3" />}
+            <span className="hidden sm:inline">{autoPlayVoice ? "Sound On" : "Muted"}</span>
+          </button>
+        </div>
       </div>
 
+      {/* Live Open Mic Active Strip (shows live level meter + active speakers) */}
+      {openMic && (openMic.micActive || openMic.liveSpeakers.length > 0 || openMic.micError) && (
+        <div className="border-b border-border bg-emerald-500/10 px-3 py-2 text-[11px]">
+          {openMic.micError ? (
+            <p className="font-semibold text-rose-600 dark:text-rose-400">{openMic.micError}</p>
+          ) : (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Radio className="h-3.5 w-3.5 animate-pulse text-emerald-500" />
+                {openMic.liveSpeakers.map((sp) => (
+                  <span
+                    key={sp.playerKey}
+                    className={cn(
+                      "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold",
+                      sp.speaking
+                        ? "bg-emerald-500 text-slate-950 shadow-sm"
+                        : "bg-emerald-500/20 text-emerald-700 dark:text-emerald-300",
+                    )}
+                  >
+                    <Mic className="h-2.5 w-2.5" />
+                    {sp.playerName}
+                  </span>
+                ))}
+              </div>
+              {openMic.micActive && (
+                <div className="flex items-end gap-0.5" aria-label="Live microphone level">
+                  {[0.25, 0.5, 0.75, 1].map((bar, i) => (
+                    <span
+                      key={i}
+                      className={cn(
+                        "w-1 rounded-full transition-all duration-100",
+                        openMic.micLevel >= bar * 0.6 ? "bg-emerald-500" : "bg-emerald-500/25",
+                      )}
+                      style={{ height: `${6 + i * 3}px` }}
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Messages Stream */}
-      <div className="max-h-56 space-y-2 overflow-y-auto p-3 text-xs">
+      <div className="max-h-56 flex-1 space-y-2 overflow-y-auto p-3 text-xs lg:max-h-[410px]">
         {messages.length === 0 ? (
           <p className="py-4 text-center text-[11px] text-muted-foreground">
             No comments yet—drop a reaction, comment, or tap the mic to send a voice note!

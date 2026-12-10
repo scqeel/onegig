@@ -155,11 +155,35 @@ export function applyMultiplayerCardPlay(
 }
 
 export function startMultiplayerNextHand(canonicalState: SparGameState): SparGameState {
-  return startNextHand(canonicalState);
+  return {
+    ...startNextHand(canonicalState),
+    dealPhase: "awaiting_shuffle",
+  };
 }
 
 export function createInitialMultiplayerState(targetScore: number): SparGameState {
-  return createNewMatch(targetScore, Math.random() < 0.5 ? "human" : "computer");
+  // Hand 1 defaults to Host as dealer ("computer"/Guest plays first) so Host immediately gets Shuffle -> Deal.
+  return {
+    ...createNewMatch(targetScore, "computer"),
+    dealPhase: "awaiting_shuffle",
+  };
+}
+
+export function reshuffleMultiplayerHand(canonicalState: SparGameState): SparGameState {
+  const fresh = createNewMatch(canonicalState.targetScore, canonicalState.handLeader);
+  return {
+    ...fresh,
+    scores: { ...canonicalState.scores },
+    handNumber: canonicalState.handNumber,
+    dealPhase: "shuffled",
+  };
+}
+
+export function markMultiplayerHandDealt(canonicalState: SparGameState): SparGameState {
+  return {
+    ...canonicalState,
+    dealPhase: "dealt",
+  };
 }
 
 // ── Supabase RPC & Query Wrappers ──

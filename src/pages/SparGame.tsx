@@ -11,6 +11,8 @@ import {
   Flame,
   Globe,
   Loader2,
+  Mic,
+  MicOff,
   Pencil,
   RotateCcw,
   Share2,
@@ -69,7 +71,9 @@ import {
   getRatingTier,
   joinRoomByCode,
   leaveSparRoom,
+  markMultiplayerHandDealt,
   recordSparMatchResult,
+  reshuffleMultiplayerHand,
   saveLocalPlayerName,
   startMultiplayerNextHand,
   toPlayerPerspective,
@@ -85,10 +89,13 @@ import {
   fetchMyPendingInvitations,
   fetchOpenRoomByHost,
   fetchRoomByCode,
+  postRoomMessage,
   respondInvitation,
   sendFriendRequest,
   type SparInvitationRow,
+  type SparRoomMessageRow,
 } from "@/lib/spar/sparSocial";
+import { useSparOpenMic } from "@/lib/spar/useSparOpenMic";
 import {
   isSparMuted,
   playBonusWinSound,
@@ -307,6 +314,33 @@ export default function SparGamePage() {
   const [pendingInvitations, setPendingInvitations] = useState<SparInvitationRow[]>([]);
   const [joiningFromLink, setJoiningFromLink] = useState<string | null>(null);
   const [inviterBanner, setInviterBanner] = useState<{ key: string; name: string; added?: boolean } | null>(null);
+  const [floatingBubble, setFloatingBubble] = useState<{ sender: string; text: string; isReaction?: boolean } | null>(null);
+  const floatingBubbleTimerRef = useRef<number | null>(null);
+
+  const openMic = useSparOpenMic({
+    roomId: activeRoom?.id ?? null,
+    playerKey: identity.playerKey,
+    playerName,
+    speakerMuted: muted,
+  });
+
+  const handleLatestChatMessage = useCallback((msg: SparRoomMessageRow) => {
+    const label = msg.kind === "voice" ? "🎙 Sent a voice note" : msg.body || "";
+    if (!label) return;
+    setFloatingBubble({
+      sender: msg.sender_name,
+      text: label,
+      isReaction: msg.kind === "reaction",
+    });
+    if (floatingBubbleTimerRef.current) window.clearTimeout(floatingBubbleTimerRef.current);
+    floatingBubbleTimerRef.current = window.setTimeout(() => setFloatingBubble(null), 4500);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (floatingBubbleTimerRef.current) window.clearTimeout(floatingBubbleTimerRef.current);
+    };
+  }, []);
 
   // Leaderboard state
   const [leaderboard, setLeaderboard] = useState<SparLeaderboardEntry[]>([]);
@@ -353,13 +387,26 @@ export default function SparGamePage() {
   const beginHandPresentation = useCallback(
     (state: SparGameState, isLocalCpu: boolean) => {
       clearDealTimers();
-      setHasShuffled(false);
 
       if (!isLocalCpu) {
+        if (state.dealPhase === "awaiting_shuffle") {
+          setHasShuffled(false);
+          setDealtCardsCount(0);
+          setDealStage("readyToDeal");
+          return;
+        }
+        if (state.dealPhase === "shuffled") {
+          setHasShuffled(true);
+          setDealtCardsCount(0);
+          setDealStage("readyToDeal");
+          return;
+        }
+        setHasShuffled(true);
         runThreePlusTwoDeal();
         return;
       }
 
+      setHasShuffled(false);
       if (state.dealer === "human") {
         setDealtCardsCount(0);
         setDealStage("readyToDeal");
@@ -373,6 +420,29 @@ export default function SparGamePage() {
       dealTimersRef.current = [t];
     },
     [clearDealTimers, runThreePlusTwoDeal],
+  );
+
+  const syncStageForExistingRoom = useCallback(
+    (room: SparRoomRow) => {
+      clearDealTimers();
+      const phase = room.game_state?.dealPhase;
+      if (room.status === "playing" && phase === "awaiting_shuffle") {
+        setHasShuffled(false);
+        setDealtCardsCount(0);
+        setDealStage("readyToDeal");
+        return;
+      }
+      if (room.status === "playing" && phase === "shuffled") {
+        setHasShuffled(true);
+        setDealtCardsCount(0);
+        setDealStage("readyToDeal");
+        return;
+      }
+      setHasShuffled(true);
+      setDealtCardsCount(5);
+      setDealStage("active");
+    },
+    [clearDealTimers],
   );
 
   // Deep-link ?watch=CODE auto-spectate, ?room=CODE (or /play/:code) auto-join, and ?invite=KEY auto-connect
@@ -396,7 +466,7 @@ export default function SparGamePage() {
             setLocalGameState(null);
             setTrickFeedback(null);
             setIsSpectatingRoom(!amParticipant);
-            setDealStage("active");
+            syncStageForExistingRoom(room);
             prevRoomTrickCountRef.current = room.game_state?.completedTricks?.length ?? 0;
             setActiveRoom(room);
           } else {
@@ -437,7 +507,7 @@ export default function SparGamePage() {
             setIsSpectatingRoom(false);
             prevRoomTrickCountRef.current = existing.game_state?.completedTricks?.length ?? 0;
             setActiveRoom(existing);
-            setDealStage("active");
+            syncStageForExistingRoom(existing);
             return;
           }
 
@@ -463,7 +533,7 @@ export default function SparGamePage() {
             setIsSpectatingRoom(true);
             prevRoomTrickCountRef.current = existing.game_state?.completedTricks?.length ?? 0;
             setActiveRoom(existing);
-            setDealStage("active");
+            syncStageForExistingRoom(existing);
             toast({
               title: "Room is full — Watching Live!",
               description: `${existing.host_name} vs ${existing.guest_name || "Opponent"} is already underway.`,
@@ -529,13 +599,14 @@ export default function SparGamePage() {
         }
       })();
     }
-  }, [activeRoom, beginHandPresentation, identity.playerKey, playerName, routeRoomCode, searchParams, setSearchParams, toast]);
+  }, [activeRoom, beginHandPresentation, identity.playerKey, playerName, routeRoomCode, searchParams, setSearchParams, syncStageForExistingRoom, toast]);
 
-  const handleInteractiveShuffle = () => {
+  const handleInteractiveShuffle = async () => {
     if (dealStage !== "readyToDeal") return;
     clearDealTimers();
     setDealStage("shuffling");
     playShuffleSound();
+
     if (localGameState) {
       const reshuffled = createNewMatch(localGameState.targetScore, localGameState.handLeader);
       setLocalGameState({
@@ -543,12 +614,47 @@ export default function SparGamePage() {
         scores: { ...localGameState.scores },
         handNumber: localGameState.handNumber,
       });
+      const t = window.setTimeout(() => {
+        setHasShuffled(true);
+        setDealStage("readyToDeal");
+      }, 880);
+      dealTimersRef.current = [t];
+      return;
     }
-    const t = window.setTimeout(() => {
-      setHasShuffled(true);
-      setDealStage("readyToDeal");
-    }, 880);
-    dealTimersRef.current = [t];
+
+    if (activeRoom && !isSpectatingRoom) {
+      const reshuffled = reshuffleMultiplayerHand(activeRoom.game_state);
+      setActiveRoom((prev) => (prev ? { ...prev, game_state: reshuffled } : prev));
+      const t = window.setTimeout(() => {
+        setHasShuffled(true);
+        setDealStage("readyToDeal");
+      }, 880);
+      dealTimersRef.current = [t];
+
+      try {
+        await updateSparRoomState(activeRoom.id, identity.playerKey, reshuffled, "playing");
+      } catch (err: any) {
+        toast({ title: "Shuffle sync error", description: err?.message, variant: "destructive" });
+      }
+    }
+  };
+
+  const handleInteractiveDeal = async () => {
+    if (dealStage !== "readyToDeal" || !hasShuffled) return;
+    if (localGameState) {
+      runThreePlusTwoDeal();
+      return;
+    }
+    if (activeRoom && !isSpectatingRoom) {
+      const dealt = markMultiplayerHandDealt(activeRoom.game_state);
+      setActiveRoom((prev) => (prev ? { ...prev, game_state: dealt } : prev));
+      runThreePlusTwoDeal();
+      try {
+        await updateSparRoomState(activeRoom.id, identity.playerKey, dealt, "playing");
+      } catch (err: any) {
+        toast({ title: "Deal sync error", description: err?.message, variant: "destructive" });
+      }
+    }
   };
 
   const handleToggleMute = () => {
@@ -829,6 +935,9 @@ export default function SparGamePage() {
         const newTricks = incoming.game_state?.completedTricks?.length ?? 0;
         const justStartedPlaying = prev?.status === "waiting" && incoming.status === "playing";
         const handChanged = prev && incoming.game_state?.handNumber !== prev.game_state?.handNumber;
+        const prevDealPhase = prev?.game_state?.dealPhase;
+        const nextDealPhase = incoming.game_state?.dealPhase;
+        const dealPhaseChanged = Boolean(prev && prevDealPhase !== nextDealPhase);
         const tableCardsIncreased =
           prev && (incoming.game_state?.cardsOnTable?.length ?? 0) > (prev.game_state?.cardsOnTable?.length ?? 0);
 
@@ -836,6 +945,19 @@ export default function SparGamePage() {
           prevRoomTrickCountRef.current = newTricks;
           setTrickFeedback(null);
           beginHandPresentation(incoming.game_state, false);
+        } else if (dealPhaseChanged && nextDealPhase === "shuffled") {
+          clearDealTimers();
+          setDealtCardsCount(0);
+          setDealStage("shuffling");
+          playShuffleSound();
+          const t = window.setTimeout(() => {
+            setHasShuffled(true);
+            setDealStage("readyToDeal");
+          }, 880);
+          dealTimersRef.current = [t];
+        } else if (dealPhaseChanged && nextDealPhase === "dealt") {
+          setHasShuffled(true);
+          runThreePlusTwoDeal();
         } else if (newTricks > prevRoomTrickCountRef.current && incoming.game_state?.lastCompletedTrick) {
           prevRoomTrickCountRef.current = newTricks;
           playCardSlapSound();
@@ -863,7 +985,7 @@ export default function SparGamePage() {
         return incoming;
       });
     },
-    [beginHandPresentation, identity.playerKey, isSpectatingRoom],
+    [beginHandPresentation, clearDealTimers, identity.playerKey, isSpectatingRoom, runThreePlusTwoDeal],
   );
 
   useEffect(() => {
@@ -1161,7 +1283,7 @@ export default function SparGamePage() {
     setTrickFeedback(null);
     const amParticipant = room.host_key === identity.playerKey || room.guest_key === identity.playerKey;
     setIsSpectatingRoom(!amParticipant);
-    setDealStage("active");
+    syncStageForExistingRoom(room);
     prevRoomTrickCountRef.current = room.game_state?.completedTricks?.length ?? 0;
     setActiveRoom(room);
     setSearchParams({ watch: room.code }, { replace: true });
@@ -1174,7 +1296,7 @@ export default function SparGamePage() {
     setIsSpectatingRoom(false);
     prevRoomTrickCountRef.current = room.game_state?.completedTricks?.length ?? 0;
     setActiveRoom(room);
-    setDealStage("active");
+    syncStageForExistingRoom(room);
     setSearchParams({ room: room.code }, { replace: true });
   };
 
@@ -1395,17 +1517,19 @@ export default function SparGamePage() {
             roomId={activeRoom.id}
             senderKey={identity.playerKey}
             senderName={playerName}
+            openMic={openMic}
+            onLatestMessage={handleLatestChatMessage}
           />
         </div>
       ) : activePerspectiveState ? (
-        /* ── Active Match Table (vs Computer, Live Multiplayer, or Spectating + Voice Chat) ── */
+        /* ── Active Match Table (vs Computer, Live Multiplayer, or Spectating + Open Mic & Docked Chat) ── */
         <div
           className={cn(
-            "mx-auto grid w-full min-w-0 gap-4",
-            activeRoom ? "max-w-5xl xl:grid-cols-[minmax(0,1fr)_340px]" : "max-w-2xl",
+            "mx-auto grid w-full min-w-0 items-stretch gap-3 pb-24 lg:pb-4",
+            activeRoom ? "max-w-5xl lg:grid-cols-[minmax(0,1fr)_330px]" : "max-w-2xl",
           )}
         >
-          <div className="min-w-0 space-y-3">
+          <div className="min-w-0 space-y-2.5">
             {activeRoom && (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card px-3.5 py-2 text-xs shadow-soft">
                 <span className="flex items-center gap-2 font-semibold text-foreground">
@@ -1457,9 +1581,9 @@ export default function SparGamePage() {
               dealStage={dealStage}
               dealtCardsCount={dealtCardsCount}
               hasShuffled={hasShuffled}
-              canInteractiveDeal={Boolean(localGameState && activePerspectiveState.dealer === "human")}
-              onShuffle={handleInteractiveShuffle}
-              onDeal={runThreePlusTwoDeal}
+              canInteractiveDeal={Boolean(!isSpectatingRoom && activePerspectiveState.dealer === "human")}
+              onShuffle={() => void handleInteractiveShuffle()}
+              onDeal={() => void handleInteractiveDeal()}
               turnSecondsLeft={turnSecondsLeft}
               isMuted={muted}
               onToggleMute={handleToggleMute}
@@ -1477,6 +1601,74 @@ export default function SparGamePage() {
               }
               isSpectator={isSpectatingRoom}
               spectatorCount={spectatorCount}
+              liveSpeakerNames={activeRoom ? openMic.liveSpeakers.map((s) => s.playerName) : []}
+              floatingBubble={activeRoom ? floatingBubble : null}
+              footerSlot={
+                activeRoom ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2 bg-emerald-950/95 px-3 py-2 text-white">
+                    {/* Live Open Mic Button directly on the Playground */}
+                    <button
+                      type="button"
+                      disabled={openMic.connecting}
+                      onClick={openMic.toggleOpenMic}
+                      className={cn(
+                        "inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-extrabold transition-all active:scale-95",
+                        openMic.micActive
+                          ? "bg-emerald-400 text-slate-950 shadow-md ring-2 ring-emerald-300/60"
+                          : "bg-white/15 text-white hover:bg-white/25",
+                      )}
+                    >
+                      {openMic.connecting ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : openMic.micActive ? (
+                        <Mic className="h-3.5 w-3.5 animate-pulse" />
+                      ) : (
+                        <MicOff className="h-3.5 w-3.5" />
+                      )}
+                      <span>{openMic.micActive ? "Mic Live" : "Open Mic"}</span>
+                      {openMic.micActive && (
+                        <span className="ml-0.5 flex items-end gap-0.5" aria-hidden="true">
+                          {[0.25, 0.55, 0.85].map((lvl, idx) => (
+                            <span
+                              key={idx}
+                              className={cn(
+                                "w-0.5 rounded-full transition-all duration-100",
+                                openMic.micLevel >= lvl * 0.6 ? "bg-slate-950" : "bg-slate-950/30",
+                              )}
+                              style={{ height: `${5 + idx * 3}px` }}
+                            />
+                          ))}
+                        </span>
+                      )}
+                    </button>
+
+                    {/* Quick Reactions right around the felt */}
+                    <div className="flex items-center gap-0.5">
+                      {["🔥", "👏", "😂", "😱", "6️⃣"].map((emoji) => (
+                        <button
+                          key={emoji}
+                          type="button"
+                          onClick={() =>
+                            void postRoomMessage({
+                              roomId: activeRoom.id,
+                              senderKey: identity.playerKey,
+                              senderName: playerName,
+                              kind: "reaction",
+                              body: emoji,
+                            })
+                              .then(handleLatestChatMessage)
+                              .catch(() => {})
+                          }
+                          className="flex h-8 w-8 items-center justify-center rounded-full bg-white/10 text-sm transition-transform hover:bg-white/20 active:scale-90"
+                          aria-label={`React ${emoji}`}
+                        >
+                          {emoji}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ) : undefined
+              }
             />
 
             <div className="flex justify-center">
@@ -1487,10 +1679,17 @@ export default function SparGamePage() {
             </div>
           </div>
 
-          {/* Live Comments, Reactions & Push-to-Talk Voice Notes for Multiplayer & Spectators */}
+          {/* Docked Chat Table Wrapped Directly Around the Playground */}
           {activeRoom && (
-            <aside className="min-w-0 xl:sticky xl:top-5">
-              <SparTableChat roomId={activeRoom.id} senderKey={identity.playerKey} senderName={playerName} />
+            <aside className="min-w-0 lg:sticky lg:top-4">
+              <SparTableChat
+                roomId={activeRoom.id}
+                senderKey={identity.playerKey}
+                senderName={playerName}
+                openMic={openMic}
+                onLatestMessage={handleLatestChatMessage}
+                className="lg:h-[620px]"
+              />
             </aside>
           )}
         </div>

@@ -42,6 +42,8 @@ export interface SparGameState {
   lastCompletedTrick: CompletedTrick | null;
   lastHandResult: HandResult | null;
   matchWinner: SparPlayer | null;
+  /** Optional multiplayer Shuffle -> Deal sync stage (defaults to "dealt" for older rooms / local CPU). */
+  dealPhase?: "awaiting_shuffle" | "shuffled" | "dealt";
 }
 
 export type RandomNumberGenerator = () => number;

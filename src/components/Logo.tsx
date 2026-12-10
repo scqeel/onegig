@@ -1,3 +1,5 @@
+import { SantaHat } from "@/components/festive/SantaHat";
+import { isChristmasSeason } from "@/constants/festiveSeason";
 import { cn } from "@/lib/utils";
 
 export function Logo({ size = "md", className }: { size?: "sm" | "md" | "lg", className?: string }) {
@@ -7,18 +9,21 @@ export function Logo({ size = "md", className }: { size?: "sm" | "md" | "lg", cl
       text: "text-lg sm:text-xl",
       badge: "h-6 w-6 sm:h-7 sm:w-7 rounded-[7px]",
       icon: "w-3.5 h-3.5",
+      hat: "-top-3 -left-2.5 w-6",
       gap: "gap-1.5",
     },
     md: {
       text: "text-2xl sm:text-3xl",
       badge: "h-8 w-8 sm:h-9 sm:w-9 rounded-[9px]",
       icon: "w-4.5 h-4.5 sm:w-5 sm:h-5",
+      hat: "-top-3.5 -left-3 w-7 sm:w-8",
       gap: "gap-2",
     },
     lg: {
       text: "text-4xl sm:text-5xl",
       badge: "h-11 w-11 sm:h-12 sm:w-12 rounded-xl",
       icon: "w-6 h-6 sm:w-7 sm:h-7",
+      hat: "-top-5 -left-4 w-10 sm:w-12",
       gap: "gap-3",
     },
   };
@@ -27,7 +32,8 @@ export function Logo({ size = "md", className }: { size?: "sm" | "md" | "lg", cl
 
   return (
     <div className={cn("flex items-center select-none font-display font-bold tracking-tight", config.gap, className)}>
-      <span className={cn("dark flex shrink-0 items-center justify-center bg-background", config.badge)}>
+      <span className={cn("dark relative flex shrink-0 items-center justify-center bg-background", config.badge)}>
+        {isChristmasSeason() && <SantaHat className={cn("absolute -rotate-[18deg]", config.hat)} />}
         <svg
           className={cn("text-primary shrink-0", config.icon)}
           viewBox="0 0 24 24"

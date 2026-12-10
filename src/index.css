@@ -254,3 +254,206 @@ All colors MUST be HSL.
   animation: signal-wave-3 1.8s ease-in-out infinite;
 }
 
+
+/* ════════════════════════════════════════════════════════════════════
+   Christmas theme. FestiveThemeController adds the `christmas` class to
+   <html> during the season, so removing that class restores the normal look.
+   ════════════════════════════════════════════════════════════════════ */
+@layer base {
+  html.christmas {
+    --festive-red: 354 76% 47%;
+    --festive-red-deep: 352 70% 32%;
+    --festive-green: 152 55% 24%;
+    --festive-green-deep: 156 60% 13%;
+    --festive-gold: 42 90% 58%;
+
+    --background: 36 45% 97%;
+    --foreground: 155 30% 9%;
+    --card: 0 0% 100%;
+    --card-foreground: 155 30% 9%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 155 30% 9%;
+
+    --primary: 354 76% 47%;
+    --primary-foreground: 0 0% 100%;
+    --primary-glow: 354 85% 60%;
+
+    --secondary: 140 22% 93%;
+    --secondary-foreground: 155 35% 14%;
+    --muted: 38 30% 93%;
+    --muted-foreground: 155 10% 36%;
+    --accent: 140 24% 92%;
+    --accent-foreground: 155 35% 14%;
+
+    --success: 152 55% 30%;
+    --warning: 40 90% 45%;
+
+    --border: 36 22% 86%;
+    --input: 36 22% 86%;
+    --ring: 354 76% 47%;
+
+    --shadow-glow: 0 0 24px hsl(354 76% 47% / 0.3);
+
+    --sidebar-background: 36 40% 97%;
+    --sidebar-foreground: 155 30% 9%;
+    --sidebar-primary: 354 76% 47%;
+    --sidebar-primary-foreground: 0 0% 100%;
+    --sidebar-accent: 140 24% 92%;
+    --sidebar-accent-foreground: 155 35% 14%;
+    --sidebar-border: 36 22% 86%;
+    --sidebar-ring: 354 76% 47%;
+  }
+
+  html.christmas.dark,
+  html.christmas .dark {
+    --background: 158 45% 5%;
+    --foreground: 40 40% 96%;
+    --card: 158 38% 8%;
+    --card-foreground: 40 40% 96%;
+    --popover: 158 38% 8%;
+    --popover-foreground: 40 40% 96%;
+
+    --primary: 356 82% 58%;
+    --primary-foreground: 0 0% 100%;
+    --primary-glow: 356 90% 68%;
+
+    --secondary: 156 30% 13%;
+    --secondary-foreground: 40 40% 94%;
+    --muted: 156 28% 12%;
+    --muted-foreground: 150 12% 66%;
+    --accent: 156 30% 15%;
+    --accent-foreground: 40 40% 94%;
+
+    --success: 145 60% 45%;
+    --warning: 42 92% 58%;
+
+    --border: 156 25% 16%;
+    --input: 156 25% 16%;
+    --ring: 356 82% 58%;
+
+    --shadow-glow: 0 0 28px hsl(356 82% 58% / 0.3);
+
+    --sidebar-background: 158 45% 6%;
+    --sidebar-foreground: 40 40% 96%;
+    --sidebar-primary: 356 82% 58%;
+    --sidebar-primary-foreground: 0 0% 100%;
+    --sidebar-accent: 156 30% 13%;
+    --sidebar-accent-foreground: 40 40% 94%;
+    --sidebar-border: 156 25% 16%;
+    --sidebar-ring: 356 82% 58%;
+  }
+
+  /* Soft red and green glows in the corners, like light from a fireplace and a tree. */
+  html.christmas body {
+    background-image:
+      radial-gradient(60rem 30rem at 0% 0%, hsl(var(--festive-red) / 0.07), transparent 60%),
+      radial-gradient(50rem 30rem at 100% 100%, hsl(var(--festive-green) / 0.08), transparent 60%);
+    background-attachment: fixed;
+  }
+  html.christmas.dark body {
+    background-image:
+      radial-gradient(60rem 30rem at 0% 0%, hsl(356 82% 58% / 0.10), transparent 60%),
+      radial-gradient(50rem 30rem at 100% 100%, hsl(var(--festive-gold) / 0.06), transparent 60%);
+  }
+}
+
+/* Snow */
+@keyframes festive-snow-fall {
+  0%   { transform: translate3d(0, -10vh, 0); }
+  100% { transform: translate3d(0, 110vh, 0); }
+}
+@keyframes festive-snow-sway {
+  0%, 100% { transform: translateX(-12px) rotate(0deg); }
+  50%      { transform: translateX(12px) rotate(180deg); }
+}
+.festive-snowflake {
+  position: absolute;
+  top: 0;
+  color: hsl(200 60% 85%);
+  text-shadow: 0 0 6px hsl(0 0% 100% / 0.8);
+  animation-name: festive-snow-fall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  will-change: transform;
+}
+html.christmas.dark .festive-snowflake { color: #fff; }
+.festive-snowflake-sway {
+  display: inline-block;
+  animation-name: festive-snow-sway;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+}
+
+/* Fairy lights: a sagging wire with bulbs hanging from it. */
+@keyframes festive-bulb-twinkle {
+  0%, 100% { opacity: 1; filter: brightness(1.1); }
+  50%      { opacity: 0.45; filter: brightness(0.7); }
+}
+.festive-lights {
+  display: flex;
+  justify-content: space-between;
+  height: 22px;
+  padding-inline: 10px;
+  background: radial-gradient(ellipse 60% 14px at 50% 0, transparent 92%, hsl(155 20% 25% / 0.55) 94%, transparent 100%) 0 0 / 56px 16px repeat-x;
+  overflow: hidden;
+}
+.festive-bulb {
+  position: relative;
+  margin-top: 7px;
+  width: 8px;
+  height: 12px;
+  border-radius: 50% 50% 50% 50% / 40% 40% 60% 60%;
+  animation: festive-bulb-twinkle 2.4s ease-in-out infinite;
+}
+.festive-bulb::before {
+  content: "";
+  position: absolute;
+  top: -3px;
+  left: 2px;
+  width: 4px;
+  height: 4px;
+  border-radius: 1px;
+  background: hsl(155 15% 30%);
+}
+.festive-bulb:nth-child(even) { margin-top: 3px; }
+.festive-bulb-red   { background: #ff3b4e; box-shadow: 0 0 10px 2px #ff3b4e99; }
+.festive-bulb-gold  { background: #ffc93c; box-shadow: 0 0 10px 2px #ffc93c99; }
+.festive-bulb-green { background: #2ee07a; box-shadow: 0 0 10px 2px #2ee07a99; }
+.festive-bulb-blue  { background: #4fb3ff; box-shadow: 0 0 10px 2px #4fb3ff99; }
+
+/* Home page holiday hero */
+.festive-hero {
+  background:
+    radial-gradient(circle at 85% 20%, hsl(var(--festive-gold) / 0.25), transparent 40%),
+    radial-gradient(circle at 10% 110%, hsl(var(--festive-green) / 0.9), transparent 55%),
+    linear-gradient(135deg, hsl(var(--festive-red)) 0%, hsl(var(--festive-red-deep)) 100%);
+}
+.festive-hero::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image: radial-gradient(circle, rgba(255,255,255,0.18) 1px, transparent 1.5px);
+  background-size: 22px 22px;
+}
+@keyframes festive-tree-sway {
+  0%, 100% { transform: rotate(-3deg); }
+  50%      { transform: rotate(3deg); }
+}
+.festive-hero-tree {
+  transform-origin: bottom center;
+  animation: festive-tree-sway 5s ease-in-out infinite;
+  filter: drop-shadow(0 8px 18px rgba(0,0,0,0.35));
+  opacity: 0.9;
+}
+
+/* Candy-cane trim on the active sidebar item */
+html.christmas aside nav .bg-primary {
+  background-image: repeating-linear-gradient(-45deg, transparent 0 10px, hsl(0 0% 100% / 0.12) 10px 20px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .festive-snowfall { display: none; }
+  .festive-bulb,
+  .festive-hero-tree { animation: none; }
+}

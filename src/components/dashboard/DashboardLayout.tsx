@@ -2,6 +2,8 @@ import { ReactNode, useState, useEffect } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Bell, MessageCircle, Search, Menu, X, ChevronRight, UserCheck } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
+import { ChristmasLights } from "@/components/festive/ChristmasLights";
+import { isChristmasSeason } from "@/constants/festiveSeason";
 import { cn } from "@/lib/utils";
 import {
   Drawer,
@@ -96,6 +98,7 @@ export function DashboardLayout({
 
   return (
     <AppShell>
+      {isChristmasSeason() && <ChristmasLights className="w-full" bulbCount={48} />}
       <div className="mx-auto w-full max-w-[1540px] px-3 py-4 pb-28 md:px-6 md:py-5 lg:pb-5 xl:px-8">
 
         {/* ── Top bar ── */}

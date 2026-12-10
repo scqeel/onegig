@@ -32,6 +32,7 @@ import { PWAInstallBanner } from "./components/PWAInstallBanner.tsx";
 import { DraggableThemeToggle } from "./components/ui/DraggableThemeToggle.tsx";
 import { DomainRouter } from "./components/DomainRouter.tsx";
 import { AgentPromoModal } from "./components/AgentPromoModal.tsx";
+import { FestiveThemeController } from "./components/festive/FestiveThemeController.tsx";
 
 const DashboardIndex = () => {
   const { roles } = useAuth();
@@ -97,6 +98,7 @@ const App = () => {
                 <PWAInstallBanner />
                 <DraggableThemeToggle />
                 <AgentPromoModal />
+                <FestiveThemeController />
               </DomainRouter>
             </AuthProvider>
           </BrowserRouter>

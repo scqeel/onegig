@@ -11,6 +11,8 @@ import { DraggableWhatsApp } from "@/components/agent/DraggableWhatsApp";
 import { BundleCard } from "@/components/buy/BundleCard";
 import { MtnStatusWidget } from "@/components/MtnStatusWidget";
 import { PublicLayout } from "@/components/PublicLayout";
+import { FestiveGreetingBanner } from "@/components/festive/FestiveGreetingBanner";
+import { isChristmasSeason } from "@/constants/festiveSeason";
 import { PillTabs } from "@/components/shared/PillTabs";
 import { StatCard, StatCardVariant } from "@/components/shared/StatCard";
 import { StatusRibbon } from "@/components/shared/StatusRibbon";
@@ -107,6 +109,8 @@ export default function HomePage() {
         </Button>
       }
     >
+      {isChristmasSeason() && <FestiveGreetingBanner />}
+
       <StatusRibbon
         icon={<Zap className="h-5 w-5 fill-primary text-primary" />}
         title="Live · Ghana-wide network"

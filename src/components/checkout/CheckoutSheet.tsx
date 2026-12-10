@@ -49,12 +49,12 @@ export function CheckoutSheet({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="flex max-h-[92dvh] w-full max-w-md flex-col gap-0 overflow-hidden rounded-2xl border border-border bg-card p-0 max-sm:bottom-0 max-sm:left-0 max-sm:top-auto max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-b-none">
-        <div className="border-b border-border px-5 pb-4 pt-5">
+        <div className="border-b border-border px-4 pb-3.5 pt-4 sm:px-5 sm:pb-4 sm:pt-5">
           <DialogTitle className="pr-8 text-lg font-bold text-foreground">{title}</DialogTitle>
           <DialogDescription className="mt-0.5 text-xs text-muted-foreground">{description}</DialogDescription>
         </div>
 
-        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-3.5 sm:px-5 sm:py-4">
           <div className="rounded-xl border border-border bg-background p-4">
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
@@ -78,7 +78,7 @@ export function CheckoutSheet({
           {children}
         </div>
 
-        <div className="border-t border-border bg-card px-5 pb-5 pt-3.5">
+        <div className="border-t border-border bg-card px-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-3.5 sm:px-5">
           <div className="mb-3 flex items-baseline justify-between">
             <span className="text-sm font-semibold text-muted-foreground">Total to pay</span>
             <span className="text-2xl font-bold tabular-nums text-foreground">{total}</span>

@@ -60,15 +60,17 @@ export default function MtnPackagesPage() {
       title="MTN Packages"
       subtitle="Wholesale MTN Non-Expiry data bundles for every MTN Ghana line — zero expiry, best cedi-per-GB value."
       topActions={
-        <div className="flex items-center gap-2">
-          <Button asChild variant="outline" className="h-9 rounded-xl px-3.5 text-xs font-semibold">
+        <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:items-center">
+          <Button asChild variant="outline" className="h-9 w-full rounded-xl px-3 text-xs font-semibold sm:w-auto sm:px-3.5">
             <Link to="/track">
-              <Search className="mr-1.5 h-3.5 w-3.5" /> Track Order
+              <Search className="mr-1.5 h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">Track Order</span>
             </Link>
           </Button>
-          <Button asChild className="h-9 rounded-xl bg-[#ffcc00] px-4 text-xs font-bold text-black hover:bg-[#ffdb4d]">
+          <Button asChild className="h-9 w-full rounded-xl bg-[#ffcc00] px-3 text-xs font-bold text-black hover:bg-[#ffdb4d] sm:w-auto sm:px-4">
             <Link to="/mtn-instant">
-              <Zap className="mr-1.5 h-3.5 w-3.5 fill-current" /> MTN Instant
+              <Zap className="mr-1.5 h-3.5 w-3.5 shrink-0 fill-current" />
+              <span className="truncate">MTN Instant</span>
             </Link>
           </Button>
         </div>
@@ -80,7 +82,7 @@ export default function MtnPackagesPage() {
         startingPrice={startingPrice}
       />
 
-      <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_310px] xl:gap-5">
+      <div className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_280px] xl:gap-5 2xl:grid-cols-[minmax(0,1fr)_300px]">
         <div className="min-w-0 space-y-4">
           {/* Catalog Card */}
           <div className={CARD}>
@@ -121,7 +123,7 @@ export default function MtnPackagesPage() {
               </div>
             </div>
 
-            <div className="p-4 md:p-6">
+            <div className="p-3 sm:p-4 md:p-5">
               <BuyDataFlow
                 lockedNetworkCode="MTN"
                 lockedTier="regular"
@@ -135,8 +137,10 @@ export default function MtnPackagesPage() {
         </div>
 
         {/* Supporting Sidebar */}
-        <aside className="space-y-4 xl:sticky xl:top-5">
-          <MtnStatusWidget />
+        <aside className="grid min-w-0 gap-3.5 md:grid-cols-2 xl:sticky xl:top-5 xl:grid-cols-1 xl:gap-4">
+          <div className="min-w-0 md:col-span-2 xl:col-span-1">
+            <MtnStatusWidget />
+          </div>
 
           <div className={CARD}>
             <p className={CARD_HEADING}>Why MTN Non-Expiry?</p>

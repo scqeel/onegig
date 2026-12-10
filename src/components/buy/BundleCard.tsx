@@ -4,12 +4,13 @@ import { cn } from "@/lib/utils";
 
 export function NetworkTag({ code, instant = false }: { code?: string | null; instant?: boolean }) {
   const c = String(code ?? "").toUpperCase();
-  const base = "inline-flex h-6 items-center justify-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold tracking-wider";
+  const base =
+    "inline-flex h-5 max-w-full shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-[9px] font-bold tracking-wider sm:h-6 sm:px-2.5 sm:text-[10px]";
   if (c === "MTN" && instant) {
     return (
       <div className={cn(base, "bg-amber-950 text-[#ffcc00] ring-1 ring-[#ffcc00]/40 dark:bg-[#ffcc00] dark:text-amber-950")}>
-        <Zap className="h-3 w-3 fill-current" />
-        MTN INSTANT
+        <Zap className="h-2.5 w-2.5 shrink-0 fill-current sm:h-3 sm:w-3" />
+        <span>MTN INSTANT</span>
       </div>
     );
   }
@@ -50,7 +51,7 @@ export function BundleCard({
       type="button"
       onClick={onClick}
       className={cn(
-        "group relative flex flex-col items-start justify-between overflow-hidden rounded-2xl border p-4 text-left shadow-soft transition-all duration-200 active:scale-[0.985]",
+        "group relative flex min-w-0 flex-col items-start justify-between overflow-hidden rounded-2xl border p-3 text-left shadow-soft transition-all duration-200 active:scale-[0.985] sm:p-4",
         isInstant
           ? "bg-gradient-to-br from-amber-500/[0.08] via-card to-emerald-500/[0.05]"
           : "bg-card",
@@ -80,27 +81,25 @@ export function BundleCard({
         />
       )}
 
-      {badge && !active && (
-        <span
-          className={cn(
-            "absolute right-3 top-2.5 z-10 rounded-full px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider shadow-sm",
-            badge === "popular"
-              ? isInstant
-                ? "bg-amber-500 text-amber-950"
-                : "bg-primary text-primary-foreground"
-              : "bg-emerald-500 text-white",
-          )}
-        >
-          {badge === "popular" ? "Popular" : "Best Value"}
-        </span>
-      )}
-
-      <div className="mb-3 flex w-full items-center justify-between gap-2 pt-0.5">
+      <div className="mb-2.5 flex w-full min-w-0 flex-wrap items-center justify-between gap-1.5 pt-0.5 sm:mb-3">
         <NetworkTag code={networkCode} instant={isInstant} />
-        {!badge && (
+        {badge && !active ? (
+          <span
+            className={cn(
+              "shrink-0 rounded-full px-1.5 py-0.5 text-[8px] font-bold uppercase tracking-wider shadow-sm sm:px-2 sm:text-[9px]",
+              badge === "popular"
+                ? isInstant
+                  ? "bg-amber-500 text-amber-950"
+                  : "bg-primary text-primary-foreground"
+                : "bg-emerald-500 text-white",
+            )}
+          >
+            {badge === "popular" ? "Popular" : "Best"}
+          </span>
+        ) : (
           <div
             className={cn(
-              "flex h-6 w-6 shrink-0 items-center justify-center rounded-full transition-colors",
+              "flex h-5 w-5 shrink-0 items-center justify-center rounded-full transition-colors sm:h-6 sm:w-6",
               isInstant
                 ? "bg-amber-500/15 text-amber-600 group-hover:bg-amber-500 group-hover:text-amber-950 dark:text-amber-400"
                 : "bg-secondary text-muted-foreground group-hover:bg-primary group-hover:text-primary-foreground",
@@ -111,48 +110,50 @@ export function BundleCard({
         )}
       </div>
 
-      <div className="my-1 w-full">
-        <span className="font-display block text-3xl font-extrabold leading-none tracking-tight text-foreground sm:text-[2rem]">
+      <div className="my-0.5 w-full min-w-0 sm:my-1">
+        <span className="font-display block truncate text-2xl font-extrabold leading-none tracking-tight text-foreground sm:text-3xl">
           {display.volumeLabel}
         </span>
 
-        <div className="mt-2 flex flex-wrap items-center justify-between gap-1.5">
-          <span className="inline-flex items-center gap-1 truncate text-[11px] font-semibold text-muted-foreground">
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-1">
+          <span className="inline-flex min-w-0 items-center gap-1 truncate text-[10px] font-semibold text-muted-foreground sm:text-[11px]">
             {display.isNonExpiry && !isInstant && <ShieldCheck className="h-3 w-3 shrink-0 text-amber-500" />}
-            {display.tierLabel !== "Standard Data"
-              ? display.tierLabel
-              : networkName
-                ? `${networkName} data`
-                : "Data"}
+            <span className="truncate">
+              {display.tierLabel !== "Standard Data"
+                ? display.tierLabel
+                : networkName
+                  ? `${networkName} data`
+                  : "Data"}
+            </span>
           </span>
 
           {isInstant ? (
-            <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-emerald-500/30 bg-emerald-500/15 px-2 py-0.5 text-[9px] font-bold text-emerald-700 dark:text-emerald-300">
+            <span className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded-full border border-emerald-500/30 bg-emerald-500/15 px-1.5 py-0.5 text-[9px] font-bold text-emerald-700 dark:text-emerald-300 sm:px-2">
               <Zap className="h-2.5 w-2.5 fill-current" /> Instant
             </span>
           ) : isMtn ? (
-            <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-amber-500/25 bg-amber-500/10 px-2 py-0.5 text-[9px] font-bold text-amber-800 dark:text-amber-300">
+            <span className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded-full border border-amber-500/25 bg-amber-500/10 px-1.5 py-0.5 text-[9px] font-bold text-amber-800 dark:text-amber-300 sm:px-2">
               <Clock className="h-2.5 w-2.5" /> 10–60m
             </span>
           ) : (
-            <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-emerald-500/20 bg-emerald-500/10 px-2 py-0.5 text-[9px] font-bold text-emerald-600 dark:text-emerald-400">
+            <span className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded-full border border-emerald-500/20 bg-emerald-500/10 px-1.5 py-0.5 text-[9px] font-bold text-emerald-600 dark:text-emerald-400 sm:px-2">
               ⚡ Fast
             </span>
           )}
         </div>
       </div>
 
-      <div className="mt-4 flex w-full items-end justify-between gap-2 border-t border-border/80 pt-3">
-        <div>
-          <span className="mb-0.5 block text-[10px] font-bold uppercase leading-none tracking-wider text-muted-foreground">
+      <div className="mt-3 flex w-full min-w-0 flex-wrap items-end justify-between gap-x-2 gap-y-1 border-t border-border/80 pt-2.5 sm:mt-4 sm:pt-3">
+        <div className="min-w-0">
+          <span className="mb-0.5 block text-[9px] font-bold uppercase leading-none tracking-wider text-muted-foreground sm:text-[10px]">
             Price
           </span>
-          <span className="text-lg font-extrabold tracking-tight tabular-nums text-foreground sm:text-xl">
+          <span className="block truncate text-base font-extrabold tracking-tight tabular-nums text-foreground sm:text-xl">
             {price}
           </span>
         </div>
         {display.pricePerGb && (
-          <span className="rounded-md bg-secondary/70 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-muted-foreground">
+          <span className="shrink-0 rounded-md bg-secondary/70 px-1.5 py-0.5 text-[9px] font-semibold tabular-nums text-muted-foreground sm:text-[10px]">
             {display.pricePerGb}
           </span>
         )}

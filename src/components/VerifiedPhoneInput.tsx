@@ -169,13 +169,13 @@ export const VerifiedPhoneInput: React.FC<VerifiedPhoneInputProps> = ({
   return (
     <div className={`space-y-1.5 ${className}`}>
       {label && (
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-1.5">
           <label className="block text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
             {label}
           </label>
           {datahubStatus?.verified && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-emerald-500 border border-emerald-500/20">
-              <ShieldCheck className="h-3 w-3" /> {datahubStatus.badgeLabel}
+            <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-500/20 bg-emerald-500/10 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-emerald-500">
+              <ShieldCheck className="h-3 w-3 shrink-0" /> {datahubStatus.badgeLabel}
             </span>
           )}
         </div>
@@ -217,18 +217,18 @@ export const VerifiedPhoneInput: React.FC<VerifiedPhoneInputProps> = ({
           )}
           {datahubStatus && (
             <div
-              className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-bold shadow-md ${
+              className={`flex items-start gap-2 rounded-xl border px-3 py-2 text-xs font-bold shadow-md ${
                 datahubStatus.verified
                   ? "border-emerald-600/50 bg-emerald-500/20 text-emerald-950 dark:text-emerald-300 dark:bg-emerald-950/90 dark:border-emerald-500/40"
                   : "border-amber-600/50 bg-amber-500/20 text-amber-950 dark:text-amber-300 dark:bg-amber-950/90 dark:border-amber-500/40"
               }`}
             >
               {datahubStatus.verified ? (
-                <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
               ) : (
-                <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
               )}
-              <span>{datahubStatus.message}</span>
+              <span className="min-w-0 break-words leading-snug">{datahubStatus.message}</span>
             </div>
           )}
         </div>

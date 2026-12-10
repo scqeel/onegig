@@ -107,8 +107,8 @@ function StepBar({ step }: { step: 1 | 2 | 3 }) {
                   done
                     ? "bg-primary text-primary-foreground"
                     : active
-                    ? "border-2 border-primary bg-primary/10 text-foreground"
-                    : "border-2 border-border bg-background text-muted-foreground"
+                      ? "border-2 border-primary bg-primary/10 text-foreground"
+                      : "border-2 border-border bg-background text-muted-foreground"
                 )}
               >
                 {done ? <CheckCircle2 className="h-4 w-4" /> : n}
@@ -249,7 +249,7 @@ export function BuyDataFlow({
     const params = new URLSearchParams(window.location.search);
     const urlBundle = params.get("bundleLabel");
     if (urlBundle && bundles.length && !bundle) {
-      const foundBundle = bundles.find(b => 
+      const foundBundle = bundles.find(b =>
         b.size_label.toLowerCase().includes(urlBundle.toLowerCase()) ||
         urlBundle.toLowerCase().includes(b.size_label.toLowerCase())
       );
@@ -324,7 +324,7 @@ export function BuyDataFlow({
         }
       }
     }
-    
+
     if (num.length >= 10 && checkoutOpen && network && !recipientNetworkError) {
       setRecipientAccountName(null);
       setIsVerifyingRecipient(true);
@@ -451,7 +451,7 @@ export function BuyDataFlow({
     const finalOtp = typeof overrideOtp === 'string' ? overrideOtp : otp;
     if (!finalOtp || !orderRef) return;
     setPhase("processing");
-    
+
     const { data, error } = await supabase.functions.invoke(`${activeGateway}-process`, {
       body: {
         action: "submit_otp",
@@ -521,11 +521,11 @@ export function BuyDataFlow({
 
   useEffect(() => {
     if (phase !== "polling" || !orderRef) return;
-    
+
     let interval: any;
     let attempts = 0;
     let isTransitioning = false;
- 
+
     const checkStatus = async () => {
       if (isTransitioning) return;
       attempts++;
@@ -864,8 +864,8 @@ export function BuyDataFlow({
             ) : (
               <div
                 className={cn(
-                  "grid grid-cols-2 gap-3",
-                  hideNetworkPicker ? "sm:grid-cols-3 xl:grid-cols-4" : "sm:grid-cols-3"
+                  "grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3",
+                  hideNetworkPicker && "2xl:grid-cols-4"
                 )}
               >
                 {displayedBundles.map((b, i) => {

@@ -18,7 +18,7 @@ export function MtnTierBanner({
   return (
     <section
       className={cn(
-        "relative overflow-hidden rounded-2xl border p-4 shadow-float sm:p-5 md:p-6",
+        "relative w-full max-w-full overflow-hidden rounded-2xl border p-4 shadow-float sm:p-5 md:p-6",
         isInstant
           ? "border-amber-500/35 bg-gradient-to-br from-[#12141c] via-[#171923] to-[#11221b] text-white"
           : "border-[#e6b800]/40 bg-gradient-to-br from-[#ffcc00] via-[#ffd426] to-[#f2b800] text-[#141414]",
@@ -136,13 +136,13 @@ export function MtnTierBanner({
         {/* Cross-tier quick switch: compact horizontal bar on mobile/tablet, side card on xl+ */}
         <div
           className={cn(
-            "flex shrink-0 flex-row items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 sm:rounded-2xl xl:w-[240px] xl:flex-col xl:items-stretch xl:gap-2 xl:p-4",
+            "flex w-full min-w-0 shrink-0 flex-row items-center justify-between gap-2.5 rounded-xl border px-3 py-2.5 sm:gap-3 sm:rounded-2xl sm:px-3.5 xl:w-[240px] xl:flex-col xl:items-stretch xl:gap-2 xl:p-4",
             isInstant
               ? "border-white/15 bg-white/[0.06] backdrop-blur-sm"
               : "border-black/15 bg-black/90 text-white",
           )}
         >
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <span className="block text-[10px] font-bold uppercase tracking-wider text-amber-300">
               {isInstant ? "Want lower prices?" : "Need it in seconds?"}
             </span>
@@ -200,7 +200,7 @@ export function MtnComparisonStrip({ activeTier }: { activeTier: "regular" | "in
   ];
 
   return (
-    <div className="rounded-2xl border border-border bg-card p-3.5 shadow-soft sm:p-4 md:p-5">
+    <div className="w-full min-w-0 max-w-full rounded-2xl border border-border bg-card p-3.5 shadow-soft sm:p-4 md:p-5">
       <div className="mb-3 flex items-center justify-between">
         <div>
           <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Compare MTN Tiers</p>
@@ -208,7 +208,7 @@ export function MtnComparisonStrip({ activeTier }: { activeTier: "regular" | "in
         </div>
       </div>
 
-      <div className="grid gap-2.5 sm:grid-cols-2 sm:gap-3">
+      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 sm:gap-3">
         {tiers.map((item) => {
           const isCurrent = item.id === activeTier;
           return (

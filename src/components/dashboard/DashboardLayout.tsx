@@ -99,16 +99,16 @@ export function DashboardLayout({
   return (
     <AppShell>
       {isChristmasSeason() && <ChristmasLights className="w-full" bulbCount={48} />}
-      <div className="mx-auto w-full max-w-[1540px] px-3 py-4 pb-28 md:px-6 md:py-5 lg:pb-5 xl:px-8">
+      <div className="mx-auto w-full max-w-[1540px] overflow-x-clip px-3 py-4 pb-28 md:px-6 md:py-5 lg:pb-5 xl:px-8">
 
         {/* ── Top bar ── */}
-        <div className="mb-4 md:mb-5 flex flex-col gap-3 md:gap-4 xl:flex-row xl:items-center xl:justify-between">
-          <div className="flex items-center justify-between">
+        <div className="mb-4 flex min-w-0 flex-col gap-3 md:mb-5 md:gap-4 xl:flex-row xl:items-center xl:justify-between">
+          <div className="flex min-w-0 items-center justify-between">
             {/* Right padding keeps the title clear of the floating theme toggle. */}
-            <div className="pr-14 xl:pr-0">
+            <div className="min-w-0 pr-14 xl:pr-0">
               {brand && <div className="mb-2 lg:hidden">{brand}</div>}
-              <h1 className="text-2xl font-bold text-foreground md:text-3xl">{title}</h1>
-              {subtitle && <p className="mt-0.5 md:mt-1 text-xs md:text-sm text-muted-foreground">{subtitle}</p>}
+              <h1 className="break-words text-2xl font-bold text-foreground md:text-3xl">{title}</h1>
+              {subtitle && <p className="mt-0.5 break-words text-xs text-muted-foreground md:mt-1 md:text-sm">{subtitle}</p>}
             </div>
             
             {/* Top mobile menu button removed in favor of bottom nav */}
@@ -158,7 +158,7 @@ export function DashboardLayout({
         </div>
 
         {/* ── Grid ── */}
-        <div className="grid gap-4 lg:grid-cols-12 xl:gap-5">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 xl:gap-5">
 
           {/* ── Sidebar ── */}
           <aside className="hidden self-start rounded-[1.75rem] border border-border bg-card lg:block lg:sticky lg:top-5 lg:col-span-3 xl:col-span-2">
@@ -206,7 +206,7 @@ export function DashboardLayout({
           </aside>
 
           {/* ── Main content ── */}
-          <main className={cn("min-w-0 lg:col-span-9 xl:col-span-10", mainClassName)}>
+          <main className={cn("min-w-0 max-w-full lg:col-span-9 xl:col-span-10", mainClassName)}>
             {children}
           </main>
         </div>

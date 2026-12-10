@@ -70,7 +70,7 @@ export function PublicLayout({
           : [{ label: "Agent Sign In", to: "/auth?tab=signin", icon: <User className={ICON} /> }]),
       ]}
     >
-      <div className="space-y-4 xl:space-y-5">
+      <div className="w-full min-w-0 max-w-full space-y-4 xl:space-y-5">
         {children}
 
         <footer className="flex flex-col items-center justify-between gap-3 border-t border-border pt-5 text-xs text-muted-foreground md:flex-row">

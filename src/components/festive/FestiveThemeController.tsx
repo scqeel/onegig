@@ -45,7 +45,7 @@ export function FestiveThemeController() {
         aria-label={snowfallIsEnabled ? "Stop the snow" : "Let it snow"}
         title={snowfallIsEnabled ? "Stop the snow" : "Let it snow"}
         className={cn(
-          "fixed bottom-24 left-3 z-[61] flex h-10 w-10 items-center justify-center rounded-full border shadow-float backdrop-blur transition-all active:scale-95 lg:bottom-5 lg:left-5",
+          "fixed bottom-[5.5rem] right-3 z-[61] flex h-9 w-9 items-center justify-center rounded-full border shadow-float backdrop-blur transition-all active:scale-95 lg:bottom-5 lg:left-5 lg:right-auto lg:h-10 lg:w-10",
           snowfallIsEnabled
             ? "border-primary/30 bg-primary text-primary-foreground"
             : "border-border bg-card/90 text-muted-foreground hover:text-foreground",

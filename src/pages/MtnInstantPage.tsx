@@ -101,7 +101,7 @@ export default function MtnInstantPage() {
         startingPrice={startingPrice}
       />
 
-      <div className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_280px] xl:gap-5 2xl:grid-cols-[minmax(0,1fr)_300px]">
+      <div className="grid w-full min-w-0 grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_280px] xl:gap-5 2xl:grid-cols-[minmax(0,1fr)_300px]">
         <div className="min-w-0 space-y-4">
           {/* Upfront Live Eligibility Checker */}
           <section className={CARD}>
@@ -233,7 +233,7 @@ export default function MtnInstantPage() {
               <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">How it works</p>
               <h3 className="mt-0.5 text-sm font-bold text-foreground sm:text-base">Express delivery in 3 quick steps</h3>
             </div>
-            <div className="grid gap-2.5 sm:grid-cols-3 sm:gap-3">
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3 sm:gap-3">
               {INSTANT_STEPS.map(({ icon: Icon, step, title, desc }) => (
                 <div key={step} className="flex items-start gap-3 rounded-2xl border border-border bg-card p-3.5 shadow-soft sm:block sm:p-4">
                   <div className="flex shrink-0 items-center justify-between sm:w-full">
@@ -260,7 +260,7 @@ export default function MtnInstantPage() {
         </div>
 
         {/* Supporting Sidebar: 2-col balanced grid on tablets, single sticky rail on xl+ */}
-        <aside className="grid min-w-0 gap-3.5 md:grid-cols-2 xl:sticky xl:top-5 xl:grid-cols-1 xl:gap-4">
+        <aside className="grid w-full min-w-0 grid-cols-1 gap-3.5 md:grid-cols-2 xl:sticky xl:top-5 xl:grid-cols-1 xl:gap-4">
           <div className="min-w-0 md:col-span-2 xl:col-span-1">
             <MtnStatusWidget />
           </div>

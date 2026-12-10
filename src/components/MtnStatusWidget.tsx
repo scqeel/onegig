@@ -71,10 +71,10 @@ export const MtnStatusWidget: React.FC<MtnStatusWidgetProps> = ({
 
   return (
     <div
-      className={`relative flex items-center justify-between gap-3 rounded-2xl border border-border bg-card px-4 py-3 transition-all ${className}`}
+      className={`relative flex w-full min-w-0 max-w-full items-center justify-between gap-3 rounded-2xl border border-border bg-card px-3.5 py-3 transition-all sm:px-4 ${className}`}
     >
-      <div className="flex items-center gap-3 overflow-hidden text-xs">
-        <div className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-emerald-500/10 text-emerald-500 border border-emerald-500/30">
+      <div className="flex min-w-0 flex-1 items-center gap-3 overflow-hidden text-xs">
+        <div className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-emerald-500">
           <Zap className="h-4 w-4 fill-emerald-500/20" />
           <span className="absolute -top-0.5 -right-0.5 flex h-2.5 w-2.5">
             <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
@@ -82,10 +82,10 @@ export const MtnStatusWidget: React.FC<MtnStatusWidgetProps> = ({
           </span>
         </div>
 
-        <div className="truncate">
+        <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5 font-semibold text-foreground">
             <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500 shrink-0" />
-            <span>Network Live Status</span>
+            <span className="truncate">Network Live Status</span>
           </div>
           <div className="truncate text-[11px] text-muted-foreground">
             {loading && !data ? (
@@ -103,7 +103,7 @@ export const MtnStatusWidget: React.FC<MtnStatusWidgetProps> = ({
         onClick={fetchStatus}
         disabled={loading}
         title="Refresh live status"
-        className="rounded-lg p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground transition-colors"
+        className="shrink-0 rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
       >
         <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin text-emerald-500" : ""}`} />
       </button>

@@ -121,6 +121,12 @@ All colors MUST be HSL.
     @apply border-border;
   }
 
+  html,
+  body {
+    max-width: 100%;
+    overflow-x: clip;
+  }
+
   body {
     @apply bg-background text-foreground antialiased;
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
@@ -392,18 +398,27 @@ html.christmas.dark .festive-snowflake { color: #fff; }
 .festive-lights {
   display: flex;
   justify-content: space-between;
+  width: 100%;
+  max-width: 100%;
   height: 22px;
   padding-inline: 10px;
   background: radial-gradient(ellipse 60% 14px at 50% 0, transparent 92%, hsl(155 20% 25% / 0.55) 94%, transparent 100%) 0 0 / 56px 16px repeat-x;
   overflow: hidden;
+  box-sizing: border-box;
 }
 .festive-bulb {
   position: relative;
+  flex: 0 1 auto;
   margin-top: 7px;
   width: 8px;
   height: 12px;
   border-radius: 50% 50% 50% 50% / 40% 40% 60% 60%;
   animation: festive-bulb-twinkle 2.4s ease-in-out infinite;
+}
+@media (max-width: 639px) {
+  .festive-bulb:nth-child(n + 19) {
+    display: none;
+  }
 }
 .festive-bulb::before {
   content: "";

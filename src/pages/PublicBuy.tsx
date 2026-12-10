@@ -90,7 +90,7 @@ export default function PublicBuyPage() {
         tabClassName="py-2"
       />
 
-      <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_300px] xl:gap-5">
+      <div className="grid w-full min-w-0 grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_300px] xl:gap-5">
         <div className={`min-w-0 p-4 md:p-6 ${CARD}`}>
           {activeTab === "data" && <BuyDataFlow />}
           {activeTab === "airtime" && <BuyAirtimeFlow />}

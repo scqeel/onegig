@@ -672,7 +672,7 @@ export function BuyDataFlow({
 
   // ── Main select state ──
   return (
-    <div className="space-y-6">
+    <div className="w-full min-w-0 max-w-full space-y-6">
       {!hideNetworkPicker && <StepBar step={currentStep} />}
 
       {/* ── Step 1: Network ── */}

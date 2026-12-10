@@ -82,7 +82,7 @@ export default function MtnPackagesPage() {
         startingPrice={startingPrice}
       />
 
-      <div className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_280px] xl:gap-5 2xl:grid-cols-[minmax(0,1fr)_300px]">
+      <div className="grid w-full min-w-0 grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_280px] xl:gap-5 2xl:grid-cols-[minmax(0,1fr)_300px]">
         <div className="min-w-0 space-y-4">
           {/* Catalog Card */}
           <div className={CARD}>
@@ -137,7 +137,7 @@ export default function MtnPackagesPage() {
         </div>
 
         {/* Supporting Sidebar */}
-        <aside className="grid min-w-0 gap-3.5 md:grid-cols-2 xl:sticky xl:top-5 xl:grid-cols-1 xl:gap-4">
+        <aside className="grid w-full min-w-0 grid-cols-1 gap-3.5 md:grid-cols-2 xl:sticky xl:top-5 xl:grid-cols-1 xl:gap-4">
           <div className="min-w-0 md:col-span-2 xl:col-span-1">
             <MtnStatusWidget />
           </div>

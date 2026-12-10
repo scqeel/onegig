@@ -1,13 +1,13 @@
 import { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import {
-  BriefcaseBusiness, GraduationCap, Home, LogOut, Search, Send, ShieldCheck, Signal, Smartphone, Tv, User, Zap,
+  BriefcaseBusiness, GraduationCap, Home, LogOut, Search, Send, ShieldCheck, Signal, Smartphone, Spade, Tv, User, Zap,
 } from "lucide-react";
 import { DashboardLayout } from "@/components/dashboard/DashboardLayout";
 import { Logo } from "@/components/Logo";
 import { useAuth } from "@/contexts/AuthContext";
 
-export type PublicPage = "home" | "data" | "mtn" | "mtn-instant" | "airtime" | "bill" | "checker" | "track" | "verify" | "submit";
+export type PublicPage = "home" | "data" | "mtn" | "mtn-instant" | "airtime" | "bill" | "checker" | "track" | "verify" | "submit" | "play";
 
 const ICON = "h-4 w-4";
 
@@ -62,6 +62,7 @@ export function PublicLayout({
         page("track", "Track Order", "/track", <Search className={ICON} />, { shortLabel: "Track", mobilePriority: 4 }),
         page("verify", "Verify Number", "/verify-number", <ShieldCheck className={ICON} />),
         page("submit", "Submit Numbers", "/submit-numbers", <Send className={ICON} />),
+        page("play", "Play Spar", "/play", <Spade className={ICON} />),
         ...(user
           ? [
               { label: dashboardLabel, to: dashboardPath, icon: <BriefcaseBusiness className={ICON} /> },

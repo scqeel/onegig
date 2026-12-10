@@ -31,6 +31,7 @@ import NotificationsPage from "./pages/Notifications.tsx";
 import NumberVerificationPage from "./pages/NumberVerificationPage.tsx";
 import SubmitNumbersPage from "./pages/SubmitNumbers.tsx";
 import AdminRefundsPage from "./pages/AdminRefunds.tsx";
+import SparGamePage from "./pages/SparGame.tsx";
 import { PWAInstallBanner } from "./components/PWAInstallBanner.tsx";
 import { DraggableThemeToggle } from "./components/ui/DraggableThemeToggle.tsx";
 import { DomainRouter } from "./components/DomainRouter.tsx";
@@ -76,6 +77,7 @@ const App = () => {
                       <Route path="/mtn" element={<MtnPackagesPage />} />
                       <Route path="/mtn-instant" element={<MtnInstantPage />} />
                       <Route path="/track" element={<PublicTrackPage />} />
+                      <Route path="/play" element={<SparGamePage />} />
                       <Route path="/dashboard" element={<RequireAuth><DashboardIndex /></RequireAuth>} />
                       <Route path="/dashboard/customer" element={<RequireAuth><DashboardCustomerPage /></RequireAuth>} />
                       <Route path="/dashboard/buy" element={<RequireAuth><Navigate to="/buy" replace /></RequireAuth>} />

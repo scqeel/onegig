@@ -172,6 +172,9 @@ export default function HomePage() {
             <Link to="/mtn" className="text-xs font-semibold text-muted-foreground hover:text-foreground hover:underline">
               MTN Page
             </Link>
+            <Link to="/play" className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-1 text-xs font-bold text-emerald-700 hover:bg-emerald-500/25 dark:text-emerald-300">
+              Play Spar 🃏
+            </Link>
             <Link to="/mtn-instant" className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2.5 py-1 text-xs font-bold text-amber-700 hover:bg-amber-500/25 dark:text-amber-300">
               <Zap className="h-3 w-3 fill-current" /> MTN Instant
             </Link>

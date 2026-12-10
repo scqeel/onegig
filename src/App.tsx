@@ -35,6 +35,7 @@ import { DraggableThemeToggle } from "./components/ui/DraggableThemeToggle.tsx";
 import { DomainRouter } from "./components/DomainRouter.tsx";
 import { AgentPromoModal } from "./components/AgentPromoModal.tsx";
 import { FestiveThemeController } from "./components/festive/FestiveThemeController.tsx";
+import { initPwaAutoUpdate } from "./lib/pwaUpdate.ts";
 
 const DashboardIndex = () => {
   const { roles } = useAuth();
@@ -46,21 +47,7 @@ const DashboardIndex = () => {
 const queryClient = new QueryClient();
 
 const App = () => {
-  useEffect(() => {
-    // Unregister any legacy service workers & clear stale asset caches for instant cross-device updates
-    if ("serviceWorker" in navigator) {
-      navigator.serviceWorker.getRegistrations().then((registrations) => {
-        for (let registration of registrations) {
-          registration.unregister();
-        }
-      });
-    }
-    if ("caches" in window) {
-      caches.keys().then((names) => {
-        names.forEach((name) => caches.delete(name));
-      });
-    }
-  }, []);
+  useEffect(() => initPwaAutoUpdate(), []);
 
   return (
     <QueryClientProvider client={queryClient}>

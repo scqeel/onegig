@@ -4,6 +4,10 @@
       "source": "/(.*)",
       "headers": [
         {
+          "key": "Cache-Control",
+          "value": "no-cache, no-store, must-revalidate"
+        },
+        {
           "key": "Strict-Transport-Security",
           "value": "max-age=63072000; includeSubDomains; preload"
         },
@@ -30,6 +34,15 @@
         {
           "key": "Content-Security-Policy",
           "value": "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https:; font-src 'self' https://fonts.gstatic.com data: https:; img-src 'self' data: blob: https:; media-src 'self' data: blob: https: https://huvuogyvgeoqiqltbgcw.supabase.co; connect-src 'self' https://huvuogyvgeoqiqltbgcw.supabase.co wss://huvuogyvgeoqiqltbgcw.supabase.co https://api.paystack.co https://checkout.paystack.com https://*.theteller.net https:; frame-src 'self' https://checkout.paystack.com https://*.theteller.net https:; object-src 'none'; base-uri 'self'; frame-ancestors 'none';"
+        }
+      ]
+    },
+    {
+      "source": "/assets/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=31536000, immutable"
         }
       ]
     }

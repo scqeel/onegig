@@ -2,49 +2,73 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <link rel="icon" type="image/svg+xml" href="/logo.svg" />
+    <link rel="apple-touch-icon" href="/icon-192.png" />
     <link rel="manifest" href="/manifest.json" />
     <meta name="theme-color" content="#0B0D10" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="OneGig" />
+    <meta name="mobile-web-app-capable" content="yes" />
     <title>OneGig - Your Number One Data Plug</title>
     <meta name="description" content="Ghana's biggest and best data plug. Buy Now">
     <meta name="author" content="OneGig" />
 
-    <!-- TODO: Update og:title to match your application name -->
-    
-    
     <meta property="og:type" content="website" />
     <meta property="og:image" content="https://pub-bb2e103a32db4e198524a2e9ed8f35b4.r2.dev/fdbb9ac3-a362-4231-bfd9-586ce19a615c/id-preview-013f0285--aa11b7fa-5a8c-4e96-ba53-6cef5c04270f.lovable.app-1777344835545.png">
 
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:site" content="@Lovable" />
     <meta name="twitter:image" content="https://pub-bb2e103a32db4e198524a2e9ed8f35b4.r2.dev/fdbb9ac3-a362-4231-bfd9-586ce19a615c/id-preview-013f0285--aa11b7fa-5a8c-4e96-ba53-6cef5c04270f.lovable.app-1777344835545.png">
-    
-  
-  
-  
+
     <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
     <meta http-equiv="Pragma" content="no-cache" />
     <meta http-equiv="Expires" content="0" />
 
-    <meta property="og:title" content="Your Number One Data Plug">
-    <meta name="twitter:title" content="Your Number One Data Plug">
+    <meta property="og:title" content="OneGig - Your Number One Data Plug">
+    <meta name="twitter:title" content="OneGig - Your Number One Data Plug">
     <meta property="og:description" content="Ghana&#39;s biggest and best data plug. Buy Now">
     <meta name="twitter:description" content="Ghana&#39;s biggest and best data plug. Buy Now">
+
+    <script>
+      // Early stale-chunk recovery for installed PWAs: if a cached index.html points to a deleted
+      // asset after a new deploy, clear caches and reload once so users never see a blank screen.
+      (function () {
+        var RECOVERY_KEY = "onegig:chunk-recovery-at";
+        function recoverFromStaleAsset() {
+          try {
+            var last = Number(sessionStorage.getItem(RECOVERY_KEY) || "0");
+            if (Date.now() - last < 30000) return;
+            sessionStorage.setItem(RECOVERY_KEY, String(Date.now()));
+          } catch (e) {}
+
+          var purge = typeof caches !== "undefined"
+            ? caches.keys().then(function (keys) {
+                return Promise.all(keys.map(function (k) { return caches.delete(k); }));
+              }).catch(function () {})
+            : Promise.resolve();
+
+          purge.finally(function () {
+            window.location.reload();
+          });
+        }
+
+        window.addEventListener("error", function (event) {
+          var target = event && event.target;
+          if (target && (target.tagName === "SCRIPT" || target.tagName === "LINK")) {
+            var src = target.src || target.href || "";
+            if (src.indexOf("/assets/") !== -1) {
+              recoverFromStaleAsset();
+            }
+          }
+        }, true);
+      })();
+    </script>
   </head>
 
   <body>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
-    <script>
-      // Automatically unregister stale service workers to guarantee instant updates across all mobile devices
-      if ('serviceWorker' in navigator) {
-        navigator.serviceWorker.getRegistrations().then(function(registrations) {
-          for(let registration of registrations) {
-            registration.unregister();
-          }
-        });
-      }
-    </script>
   </body>
 </html>

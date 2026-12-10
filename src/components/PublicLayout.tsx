@@ -1,13 +1,13 @@
 import { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import {
-  BriefcaseBusiness, GraduationCap, Home, LogOut, Search, Send, ShieldCheck, Smartphone, Tv, User, Zap,
+  BriefcaseBusiness, GraduationCap, Home, LogOut, Search, Send, ShieldCheck, Signal, Smartphone, Tv, User, Zap,
 } from "lucide-react";
 import { DashboardLayout } from "@/components/dashboard/DashboardLayout";
 import { Logo } from "@/components/Logo";
 import { useAuth } from "@/contexts/AuthContext";
 
-export type PublicPage = "home" | "data" | "airtime" | "bill" | "checker" | "track" | "verify" | "submit";
+export type PublicPage = "home" | "data" | "mtn" | "mtn-instant" | "airtime" | "bill" | "checker" | "track" | "verify" | "submit";
 
 const ICON = "h-4 w-4";
 
@@ -54,6 +54,8 @@ export function PublicLayout({
       sidebarItems={[
         page("home", "Home", "/", <Home className={ICON} />, { shortLabel: "Home", mobilePriority: 1 }),
         page("data", "Buy Data", "/buy?tab=data", <Zap className={ICON} />, { shortLabel: "Data", mobilePriority: 2 }),
+        page("mtn", "MTN Packages", "/mtn", <Signal className={ICON} />),
+        page("mtn-instant", "MTN Instant", "/mtn-instant", <Zap className={ICON} />),
         page("airtime", "Buy Airtime", "/buy?tab=airtime", <Smartphone className={ICON} />, { shortLabel: "Airtime", mobilePriority: 3 }),
         page("bill", "Pay Bills", "/buy?tab=bill", <Tv className={ICON} />),
         page("checker", "Result Checkers", "/buy?tab=checker", <GraduationCap className={ICON} />),

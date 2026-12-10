@@ -2,6 +2,7 @@ import { Gift, Loader2, Zap } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NetworkTag } from "@/components/buy/BundleCard";
+import { VerifiedPhoneInput } from "@/components/VerifiedPhoneInput";
 import {
   CheckoutSection,
   CheckoutSheet,
@@ -50,6 +51,9 @@ export function CheckoutDialog({
   payWithWallet,
   onPayWithWalletChange,
   walletBalanceLabel,
+  mtnInstantCapacityGb = null,
+  isMtnInstantEligible = null,
+  onMtnInstantEligibilityChange,
   onPay,
 }: {
   open: boolean;
@@ -84,12 +88,16 @@ export function CheckoutDialog({
   payWithWallet: boolean;
   onPayWithWalletChange: (checked: boolean) => void;
   walletBalanceLabel: string;
+  mtnInstantCapacityGb?: number | null;
+  isMtnInstantEligible?: boolean | null;
+  onMtnInstantEligibilityChange?: (isEligible: boolean | null) => void;
   onPay: () => void;
 }) {
   const payDisabled =
     !hasBundle ||
     phone.replace(/\D/g, "").length < 9 ||
     (!payWithWallet && momoNumber.replace(/\D/g, "").length < 9) ||
+    (mtnInstantCapacityGb !== null && isMtnInstantEligible === false) ||
     isVerifying;
 
   const discount = bundlePrice - finalPrice;
@@ -99,10 +107,14 @@ export function CheckoutDialog({
       open={open}
       onOpenChange={onOpenChange}
       title="Confirm Order"
-      description="Please review purchase details before paying."
-      productLabel={`${networkName ?? ""} bundle`}
+      description={
+        mtnInstantCapacityGb !== null
+          ? "MTN Instant express delivery — number eligibility is verified before payment."
+          : "Please review purchase details before paying."
+      }
+      productLabel={mtnInstantCapacityGb !== null ? "MTN Instant bundle" : `${networkName ?? ""} bundle`}
       productName={bundleLabel}
-      productTag={<NetworkTag code={networkCode} />}
+      productTag={<NetworkTag code={networkCode} instant={mtnInstantCapacityGb !== null} />}
       rows={[
         { label: "Price", value: formatGHS(bundlePrice) },
         ...(discount > 0 ? [{ label: "Discount", value: `-${formatGHS(discount)}` }] : []),
@@ -134,14 +146,13 @@ export function CheckoutDialog({
           ) : undefined
         }
       >
-        <Input
-          id="store-recipient"
-          aria-label="Recipient phone"
-          inputMode="tel"
+        <VerifiedPhoneInput
           value={phone}
-          onChange={(e) => onPhoneChange(e.target.value)}
-          placeholder="024 123 4567"
-          className="h-12 rounded-xl text-base font-semibold"
+          onChange={onPhoneChange}
+          networkCode={networkCode}
+          label=""
+          mtnInstantCapacityGb={mtnInstantCapacityGb}
+          onMtnInstantEligibilityChange={onMtnInstantEligibilityChange}
         />
       </CheckoutSection>
 

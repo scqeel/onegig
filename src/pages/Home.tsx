@@ -20,8 +20,10 @@ import { useNetworks, useBundles } from "@/hooks/useNetworksAndBundles";
 import { useSettings } from "@/hooks/useSettings";
 import { supabase } from "@/integrations/supabase/client";
 import { formatGHS } from "@/lib/format";
+import { isMtnInstantBundle, splitMtnBundles } from "@/lib/mtnInstant";
 
 const DATA_NETWORK_CODES = ["MTN", "TELECEL", "VODAFONE", "AT", "AIRTELTIGO"];
+const MTN_INSTANT_TAB = "mtn-instant";
 const CHECKERS_TAB = "checkers";
 const BUNDLES_SHOWN = 8;
 
@@ -84,9 +86,20 @@ export default function HomePage() {
   const { data: settings } = useSettings();
   const { data: networks = [] } = useNetworks();
   const dataNetworks = networks.filter((n) => DATA_NETWORK_CODES.includes(n.code.toUpperCase()));
-  const [pickedNetworkId, setPickedNetworkId] = useState<string | null>(null);
-  const network = dataNetworks.find((n) => n.id === pickedNetworkId) ?? dataNetworks[0];
+  const mtnNetwork = dataNetworks.find((n) => n.code.toUpperCase() === "MTN");
+  const [pickedTab, setPickedTab] = useState<string | null>(null);
+  const isInstantTab = pickedTab === MTN_INSTANT_TAB;
+  const network = isInstantTab
+    ? mtnNetwork ?? dataNetworks[0]
+    : dataNetworks.find((n) => n.id === pickedTab) ?? dataNetworks[0];
   const { data: bundles = [], isLoading: loadingBundles } = useBundles(network?.id ?? null);
+  const isMtn = network?.code?.toUpperCase() === "MTN";
+  const mtnSplit = splitMtnBundles(bundles);
+  const visibleHomeBundles = isMtn
+    ? isInstantTab
+      ? mtnSplit.instant
+      : mtnSplit.regular
+    : bundles;
 
   const { data: homeBgVideo } = useQuery({
     queryKey: ["home-bg-video"],
@@ -148,21 +161,40 @@ export default function HomePage() {
           <div>
             <p className={SECTION_LABEL}>Quick Order</p>
             <h2 className="mt-0.5 text-lg font-bold text-foreground">
-              {network ? `${network.name} Packages` : "Choose a network"}
+              {isInstantTab
+                ? "MTN Instant Packages ⚡"
+                : network
+                  ? `${network.name} Packages`
+                  : "Choose a network"}
             </h2>
           </div>
-          <Link to="/buy" className="flex items-center gap-1 text-xs font-semibold text-foreground hover:underline">
-            View All Bundles <ArrowRight className="h-3.5 w-3.5" />
-          </Link>
+          <div className="flex flex-wrap items-center gap-3">
+            <Link to="/mtn" className="text-xs font-semibold text-muted-foreground hover:text-foreground hover:underline">
+              MTN Page
+            </Link>
+            <Link to="/mtn-instant" className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2.5 py-1 text-xs font-bold text-amber-700 hover:bg-amber-500/25 dark:text-amber-300">
+              <Zap className="h-3 w-3 fill-current" /> MTN Instant
+            </Link>
+            <Link to="/buy" className="flex items-center gap-1 text-xs font-semibold text-foreground hover:underline">
+              View All <ArrowRight className="h-3.5 w-3.5" />
+            </Link>
+          </div>
         </div>
 
         <PillTabs
           tabs={[
-            ...dataNetworks.map((n) => ({ value: n.id, label: n.name })),
+            ...dataNetworks.flatMap((n) =>
+              n.code.toUpperCase() === "MTN"
+                ? [
+                    { value: n.id, label: "MTN" },
+                    { value: MTN_INSTANT_TAB, label: "MTN Instant ⚡" },
+                  ]
+                : [{ value: n.id, label: n.name }],
+            ),
             { value: CHECKERS_TAB, label: "Checkers" },
           ]}
-          value={network?.id ?? ""}
-          onChange={(value) => (value === CHECKERS_TAB ? nav("/buy?tab=checker") : setPickedNetworkId(value))}
+          value={isInstantTab ? MTN_INSTANT_TAB : network?.id ?? ""}
+          onChange={(value) => (value === CHECKERS_TAB ? nav("/buy?tab=checker") : setPickedTab(value))}
           stretch
           tabClassName="px-1 py-2 text-[11px] sm:text-xs"
         />
@@ -171,23 +203,54 @@ export default function HomePage() {
           <div className="flex justify-center py-12">
             <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
           </div>
-        ) : bundles.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-border py-10 text-center text-xs text-muted-foreground">
-            No active bundles available.
+        ) : visibleHomeBundles.length === 0 ? (
+          <div className="rounded-2xl border border-dashed border-border px-4 py-8 text-center">
+            <p className="text-xs font-semibold text-foreground">
+              {isInstantTab
+                ? "MTN Instant bundles are updating right now."
+                : "No active bundles available."}
+            </p>
+            {isInstantTab && (
+              <div className="mt-3 flex flex-wrap justify-center gap-2">
+                <Button asChild size="sm" className="h-8 rounded-xl bg-[#ffcc00] px-3.5 text-xs font-bold text-black hover:bg-[#ffdb4d]">
+                  <Link to="/mtn-instant">Check Number Eligibility</Link>
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => mtnNetwork && setPickedTab(mtnNetwork.id)}
+                  className="h-8 rounded-xl px-3.5 text-xs font-semibold"
+                >
+                  View MTN Non-Expiry
+                </Button>
+              </div>
+            )}
           </div>
         ) : (
           <div className="grid grid-cols-2 gap-2.5 md:grid-cols-3 xl:grid-cols-4">
-            {bundles.slice(0, BUNDLES_SHOWN).map((b) => (
-              <BundleCard
-                key={b.id}
-                networkCode={network.code}
-                networkName={network.name}
-                sizeLabel={b.size_label}
-                price={formatGHS(Number(b.user_price ?? 0))}
-                active={false}
-                onClick={() => nav(`/buy?network=${network.code}&bundleLabel=${encodeURIComponent(b.size_label)}`)}
-              />
-            ))}
+            {visibleHomeBundles.slice(0, BUNDLES_SHOWN).map((b) => {
+              const unitPrice = Number(b.user_price ?? 0);
+              const instant = isMtnInstantBundle(network.code, b.size_label);
+              return (
+                <BundleCard
+                  key={b.id}
+                  networkCode={network.code}
+                  networkName={network.name}
+                  sizeLabel={b.size_label}
+                  sizeMb={b.size_mb}
+                  price={formatGHS(unitPrice)}
+                  numericPrice={unitPrice}
+                  variant={instant ? "instant" : "standard"}
+                  active={false}
+                  onClick={() =>
+                    nav(
+                      `/buy?network=${network.code}${instant ? "&tier=instant" : ""}&bundleLabel=${encodeURIComponent(b.size_label)}`,
+                    )
+                  }
+                />
+              );
+            })}
           </div>
         )}
 

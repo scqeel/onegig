@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { Link, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
@@ -26,7 +26,16 @@ import { PaymentFailed, PaymentOtp, PaymentProgress, PaymentReceipt } from "@/co
 import { CheckoutSheet, MomoNumberFields, PaymentMethodPicker, VerifiedName } from "@/components/checkout/CheckoutSheet";
 import { CompleteAccountModal } from "@/components/auth/CompleteAccountModal";
 import { isAccountIncomplete } from "@/lib/accountCheck";
-import { mtnInstantCapacityGb } from "@/lib/mtnInstant";
+import {
+  bundleSizeInGb,
+  isMtnInstantBundle,
+  matchesSizeBucket,
+  mtnInstantCapacityGb,
+  splitMtnBundles,
+  type MtnSizeBucket,
+} from "@/lib/mtnInstant";
+
+const DATA_NETWORK_CODES = ["MTN", "TELECEL", "VODAFONE", "AT", "AIRTELTIGO"];
 
 type Phase = "select" | "processing" | "otp" | "polling" | "delivering" | "success" | "error";
 
@@ -34,7 +43,13 @@ interface Props {
   agentSlug?: string;
   priceOverrides?: Record<string, number>;
   defaultPhone?: string;
+  externalPhone?: string;
   brandColor?: string;
+  lockedNetworkCode?: string;
+  lockedTier?: "regular" | "instant";
+  hideNetworkPicker?: boolean;
+  sizeBucket?: MtnSizeBucket;
+  emptyTierState?: ReactNode;
   onSuccess?: () => void;
 }
 
@@ -126,21 +141,35 @@ export function BuyDataFlow({
   agentSlug,
   priceOverrides,
   defaultPhone,
+  externalPhone,
   brandColor,
+  lockedNetworkCode,
+  lockedTier,
+  hideNetworkPicker = false,
+  sizeBucket = "all",
+  emptyTierState,
   onSuccess,
 }: Props) {
   const nav = useNavigate();
   const { user, profile } = useAuth();
   const { data: settings } = useSettings();
   const activeGateway = settings?.active_payment_gateway || "paystack";
-  console.log("[BuyDataFlow] activeGateway resolved to:", activeGateway);
   const { toast } = useToast();
-  const { data: networks = [] } = useNetworks();
+  const { data: allNetworks = [] } = useNetworks();
+  const networks = useMemo(
+    () => allNetworks.filter((n) => DATA_NETWORK_CODES.includes(n.code.toUpperCase())),
+    [allNetworks],
+  );
   const [network, setNetwork] = useState<NetworkRow | null>(null);
   const { data: bundles = [] } = useBundles(network?.id ?? null);
   const [bundle, setBundle] = useState<BundleRow | null>(null);
   const [categoryFilter, setCategoryFilter] = useState<"all" | "non-expiry" | "monthly">("all");
-  const [phone, setPhone] = useState(defaultPhone || "");
+  const [mtnTier, setMtnTier] = useState<"regular" | "instant">(() => {
+    if (lockedTier) return lockedTier;
+    const params = new URLSearchParams(window.location.search);
+    return params.get("tier")?.toLowerCase() === "instant" ? "instant" : "regular";
+  });
+  const [phone, setPhone] = useState(externalPhone || defaultPhone || "");
   const [momoNumber, setMomoNumber] = useState("");
   const [momoNetwork, setMomoNetwork] = useState<string>("MTN");
   const [phase, setPhase] = useState<Phase>("select");
@@ -179,13 +208,33 @@ export function BuyDataFlow({
     }
   }, [checkoutOpen, profile?.id]);
 
-  // Pre-select network from URL query string
+  // Sync external phone from dedicated pages (e.g. upfront MTN Instant eligibility checker)
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const urlNet = params.get("network");
-    if (networks.length && !network) {
+    if (typeof externalPhone === "string") {
+      setPhone(externalPhone);
+    }
+  }, [externalPhone]);
+
+  // Keep lockedTier in sync if parent changes it
+  useEffect(() => {
+    if (lockedTier) setMtnTier(lockedTier);
+  }, [lockedTier]);
+
+  // Pre-select network from lockedNetworkCode or URL query string
+  useEffect(() => {
+    if (!networks.length) return;
+    if (lockedNetworkCode) {
+      const locked = networks.find((n) => n.code.toUpperCase() === lockedNetworkCode.toUpperCase());
+      if (locked && network?.id !== locked.id) {
+        setNetwork(locked);
+      }
+      return;
+    }
+    if (!network) {
+      const params = new URLSearchParams(window.location.search);
+      const urlNet = params.get("network");
       if (urlNet) {
-        const foundNet = networks.find(n => n.code.toUpperCase() === urlNet.toUpperCase());
+        const foundNet = networks.find((n) => n.code.toUpperCase() === urlNet.toUpperCase());
         if (foundNet) {
           setNetwork(foundNet);
           return;
@@ -193,7 +242,7 @@ export function BuyDataFlow({
       }
       setNetwork(networks[0]);
     }
-  }, [networks, network]);
+  }, [networks, network, lockedNetworkCode]);
 
   // Pre-select bundle from URL query string once loaded
   useEffect(() => {
@@ -255,7 +304,7 @@ export function BuyDataFlow({
     }
 
     setRecipientNetworkError(null);
-    if (num.length >= 3) {
+    if (!lockedNetworkCode && num.length >= 3) {
       const pfxNet = getNetworkFromPrefix(num);
       if (pfxNet && networks.length) {
         const found = networks.find(n => n.code.toUpperCase() === pfxNet || ((pfxNet as string) === "AT" && n.code.toUpperCase() === "AIRTELTIGO") || (pfxNet === "AIRTELTIGO" && n.code.toUpperCase() === "AT"));
@@ -547,7 +596,7 @@ export function BuyDataFlow({
           { label: "Paid with", value: payWithWallet ? "Wallet" : `MoMo (${momoNetwork})` },
         ]}
         reference={orderRef}
-        note="Delivery usually takes 10 - 60 minutes."
+        note={selectedMtnInstantCapacityGb !== null ? "MTN Instant data is delivered within seconds." : "Delivery usually takes 10 - 60 minutes."}
         primary={{
           label: onSuccess ? "Done" : "Track Order",
           onClick: () => {
@@ -604,144 +653,250 @@ export function BuyDataFlow({
     );
   }
 
+  const isMtnNetwork = network?.code?.toUpperCase() === "MTN";
+  const mtnSplit = useMemo(() => splitMtnBundles(bundles), [bundles]);
+  const activeMtnTier = lockedTier ?? mtnTier;
+
+  const displayedBundles = useMemo(() => {
+    if (isMtnNetwork) {
+      const tierBundles = activeMtnTier === "instant" ? mtnSplit.instant : mtnSplit.regular;
+      return tierBundles.filter((b) => matchesSizeBucket(bundleSizeInGb(b.size_label, b.size_mb), sizeBucket));
+    }
+    return bundles.filter((b) => {
+      const isNonExpiry = b.size_label.toLowerCase().includes("non-expiry") || b.size_label.toLowerCase().includes("no-expiry");
+      if (categoryFilter === "non-expiry") return isNonExpiry;
+      if (categoryFilter === "monthly") return !isNonExpiry;
+      return true;
+    });
+  }, [isMtnNetwork, activeMtnTier, mtnSplit, sizeBucket, bundles, categoryFilter]);
+
   // ── Main select state ──
   return (
-    <div className="space-y-8">
-      <StepBar step={currentStep} />
+    <div className="space-y-6">
+      {!hideNetworkPicker && <StepBar step={currentStep} />}
 
       {/* ── Step 1: Network ── */}
-      <section>
-        <div className="mb-3 flex items-center gap-2">
-          <span className="flex h-5 w-5 items-center justify-center rounded-full bg-primary text-[10px] font-bold text-primary-foreground">
-            1
-          </span>
-          <p className="text-sm font-semibold text-foreground">Choose your network</p>
-        </div>
+      {!hideNetworkPicker && (
+        <section>
+          <div className="mb-3 flex items-center gap-2">
+            <span className="flex h-5 w-5 items-center justify-center rounded-full bg-primary text-[10px] font-bold text-primary-foreground">
+              1
+            </span>
+            <p className="text-sm font-semibold text-foreground">Choose your network</p>
+          </div>
 
-        <div className="grid grid-cols-3 gap-3">
-          {networks.map((n) => {
-            const s = getNetStyle(n.code);
-            const active = network?.id === n.id;
-            return (
-              <button
-                type="button"
-                key={n.id}
-                onClick={() => {
-                  setNetwork(n);
-                  setBundle(null);
-                }}
-                className={cn(
-                  "relative flex flex-col items-center gap-2 rounded-2xl border px-3 py-4 transition-all",
-                  active ? cn(s.active, s.activeRing) : s.idle
-                )}
-              >
-                {active && (
-                  <span className="absolute -right-1.5 -top-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-primary">
-                    <CheckCircle2 className="h-3 w-3 text-primary-foreground" />
-                  </span>
-                )}
-                <span className="text-2xl">{n.logo_emoji}</span>
-                <span className="text-xs font-semibold">{n.name}</span>
-              </button>
-            );
-          })}
-        </div>
-      </section>
+          <div className="grid grid-cols-3 gap-3">
+            {networks.map((n) => {
+              const s = getNetStyle(n.code);
+              const active = network?.id === n.id;
+              return (
+                <button
+                  type="button"
+                  key={n.id}
+                  onClick={() => {
+                    setNetwork(n);
+                    setBundle(null);
+                  }}
+                  className={cn(
+                    "relative flex flex-col items-center gap-2 rounded-2xl border px-3 py-4 transition-all",
+                    active ? cn(s.active, s.activeRing) : s.idle
+                  )}
+                >
+                  {active && (
+                    <span className="absolute -right-1.5 -top-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-primary">
+                      <CheckCircle2 className="h-3 w-3 text-primary-foreground" />
+                    </span>
+                  )}
+                  <span className="text-2xl">{n.logo_emoji}</span>
+                  <span className="text-xs font-semibold">{n.name}</span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {/* ── Step 2: Bundles ── */}
       <section>
-        <div className="mb-3 flex items-center gap-2">
-          <span
-            className={cn(
-              "flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-bold transition-all",
-              network
-                ? "bg-primary text-primary-foreground"
-                : "bg-muted text-muted-foreground"
-            )}
-          >
-            2
-          </span>
-          <p className="text-sm font-semibold text-foreground">
-            Choose a bundle
-            {network && (
-              <span className="ml-2 text-xs font-normal text-muted-foreground">
-                — {network.name}
+        {!hideNetworkPicker && (
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span
+                className={cn(
+                  "flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-bold transition-all",
+                  network
+                    ? "bg-primary text-primary-foreground"
+                    : "bg-muted text-muted-foreground"
+                )}
+              >
+                2
               </span>
-            )}
-          </p>
-        </div>
-
-        {bundles.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-border py-8 text-center text-sm text-muted-foreground">
-            {network ? "No bundles available for this network." : "Select a network above."}
-          </div>
-        ) : (
-          <>
-            {/* Category Filter Sub-tabs */}
-            <div className="mb-4 flex gap-1 p-1 bg-secondary rounded-xl max-w-sm">
-              {[
-                { id: "all", label: "All" },
-                { id: "non-expiry", label: "Non-Expiry" },
-                { id: "monthly", label: "Regular/Monthly" }
-              ].map((cat) => (
-                <button
-                  key={cat.id}
-                  type="button"
-                  onClick={() => setCategoryFilter(cat.id as any)}
-                  className={cn(
-                    "flex-1 py-2 text-[10px] font-semibold uppercase tracking-wider rounded-lg transition-colors duration-200",
-                    categoryFilter === cat.id
-                      ? "bg-background text-foreground shadow-soft"
-                      : "text-muted-foreground hover:text-foreground"
-                  )}
-                >
-                  {cat.label}
-                </button>
-              ))}
+              <p className="text-sm font-semibold text-foreground">
+                Choose a bundle
+                {network && (
+                  <span className="ml-2 text-xs font-normal text-muted-foreground">
+                    — {network.name}
+                  </span>
+                )}
+              </p>
             </div>
 
-            {bundles.filter(b => {
-              const isNonExpiry = b.size_label.toLowerCase().includes("non-expiry") || b.size_label.toLowerCase().includes("no-expiry");
-              if (categoryFilter === "non-expiry") return isNonExpiry;
-              if (categoryFilter === "monthly") return !isNonExpiry;
-              return true;
-            }).length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-border py-8 text-center text-sm text-muted-foreground">
-                No bundles match the selected filter.
+            {isMtnNetwork && !agentSlug && (
+              <Link
+                to={activeMtnTier === "instant" ? "/mtn-instant" : "/mtn"}
+                className="inline-flex items-center gap-1 text-xs font-semibold text-foreground hover:underline"
+              >
+                Open full {activeMtnTier === "instant" ? "MTN Instant" : "MTN"} page
+                <ArrowRight className="h-3 w-3" />
+              </Link>
+            )}
+          </div>
+        )}
+
+        {bundles.length === 0 ? (
+          emptyTierState ?? (
+            <div className="rounded-2xl border border-dashed border-border py-8 text-center text-sm text-muted-foreground">
+              {network ? "No bundles available for this network." : "Select a network above."}
+            </div>
+          )
+        ) : (
+          <>
+            {/* MTN Tier Switcher (Non-Expiry vs MTN Instant) */}
+            {isMtnNetwork && !lockedTier && (
+              <div className="mb-4 space-y-3">
+                <div className="grid grid-cols-2 gap-2 rounded-2xl border border-border bg-secondary/50 p-1.5 sm:max-w-md">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMtnTier("regular");
+                      setBundle(null);
+                    }}
+                    className={cn(
+                      "flex items-center justify-center gap-1.5 rounded-xl px-3 py-2.5 text-xs font-bold transition-all",
+                      activeMtnTier === "regular"
+                        ? "bg-[#ffcc00] text-black shadow-soft"
+                        : "text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    <span>MTN Non-Expiry</span>
+                    <span className="rounded-full bg-black/10 px-1.5 py-0.5 text-[10px] tabular-nums">
+                      {mtnSplit.regular.length}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMtnTier("instant");
+                      setBundle(null);
+                    }}
+                    className={cn(
+                      "flex items-center justify-center gap-1.5 rounded-xl px-3 py-2.5 text-xs font-bold transition-all",
+                      activeMtnTier === "instant"
+                        ? "bg-amber-950 text-[#ffcc00] shadow-soft ring-1 ring-[#ffcc00]/40 dark:bg-[#ffcc00] dark:text-amber-950"
+                        : "text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    <Zap className="h-3.5 w-3.5 fill-current" />
+                    <span>MTN Instant</span>
+                    <span className="rounded-full bg-current/15 px-1.5 py-0.5 text-[10px] tabular-nums">
+                      {mtnSplit.instant.length}
+                    </span>
+                  </button>
+                </div>
+
+                {activeMtnTier === "instant" && mtnSplit.instant.length > 0 && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/30 bg-amber-500/[0.07] px-3.5 py-2.5 text-xs">
+                    <span className="flex items-center gap-2 font-semibold text-foreground">
+                      <Zap className="h-3.5 w-3.5 shrink-0 fill-amber-500 text-amber-500" />
+                      Express delivery in seconds · Recipient eligibility is verified before payment.
+                    </span>
+                  </div>
+                )}
               </div>
+            )}
+
+            {/* Non-MTN Category Filter Sub-tabs */}
+            {!isMtnNetwork && (
+              <div className="mb-4 flex gap-1 rounded-xl bg-secondary p-1 max-w-sm">
+                {[
+                  { id: "all", label: "All" },
+                  { id: "non-expiry", label: "Non-Expiry" },
+                  { id: "monthly", label: "Regular/Monthly" }
+                ].map((cat) => (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => setCategoryFilter(cat.id as any)}
+                    className={cn(
+                      "flex-1 py-2 text-[10px] font-semibold uppercase tracking-wider rounded-lg transition-colors duration-200",
+                      categoryFilter === cat.id
+                        ? "bg-background text-foreground shadow-soft"
+                        : "text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    {cat.label}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {displayedBundles.length === 0 ? (
+              emptyTierState ?? (
+                <div className="rounded-2xl border border-dashed border-border px-4 py-8 text-center">
+                  <p className="text-sm font-semibold text-foreground">
+                    {isMtnNetwork && activeMtnTier === "instant"
+                      ? "No MTN Instant bundles are live right now."
+                      : "No bundles match the selected filter."}
+                  </p>
+                  {isMtnNetwork && activeMtnTier === "instant" && !lockedTier && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setMtnTier("regular")}
+                      className="mt-3 rounded-xl text-xs font-semibold"
+                    >
+                      Browse MTN Non-Expiry Bundles
+                    </Button>
+                  )}
+                </div>
+              )
             ) : (
-              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-                {bundles
-                  .filter(b => {
-                    const isNonExpiry = b.size_label.toLowerCase().includes("non-expiry") || b.size_label.toLowerCase().includes("no-expiry");
-                    if (categoryFilter === "non-expiry") return isNonExpiry;
-                    if (categoryFilter === "monthly") return !isNonExpiry;
-                    return true;
-                  })
-                  .map((b, i) => {
-                    const active = bundle?.id === b.id;
-                    const isPopular = i === 1;
-                    const isBestValue = i === bundles.length - 1 && bundles.length > 2;
-                    return (
-                      <BundleCard
-                        key={b.id}
-                        networkCode={network?.code}
-                        networkName={network?.name}
-                        sizeLabel={b.size_label}
-                        price={formatGHS(priceFor(b))}
-                        active={active}
-                        badge={isPopular ? "popular" : isBestValue ? "best" : undefined}
-                        onClick={() => {
-                          setBundle(b);
-                          if (user && isAccountIncomplete(user, profile)) {
-                            setCompleteModalOpen(true);
-                          } else {
-                            setCheckoutOpen(true);
-                          }
-                        }}
-                      />
-                    );
-                  })}
+              <div
+                className={cn(
+                  "grid grid-cols-2 gap-3",
+                  hideNetworkPicker ? "sm:grid-cols-3 xl:grid-cols-4" : "sm:grid-cols-3"
+                )}
+              >
+                {displayedBundles.map((b, i) => {
+                  const active = bundle?.id === b.id;
+                  const isInstant = isMtnInstantBundle(network?.code, b.size_label);
+                  const numericPrice = priceFor(b);
+                  const isPopular = i === 1 || (displayedBundles.length >= 6 && i === 4);
+                  const isBestValue = i === displayedBundles.length - 1 && displayedBundles.length > 2;
+                  return (
+                    <BundleCard
+                      key={b.id}
+                      networkCode={network?.code}
+                      networkName={network?.name}
+                      sizeLabel={b.size_label}
+                      sizeMb={b.size_mb}
+                      price={formatGHS(numericPrice)}
+                      numericPrice={numericPrice}
+                      active={active}
+                      variant={isInstant ? "instant" : "standard"}
+                      badge={isPopular ? "popular" : isBestValue ? "best" : undefined}
+                      onClick={() => {
+                        setBundle(b);
+                        if (user && isAccountIncomplete(user, profile)) {
+                          setCompleteModalOpen(true);
+                        } else {
+                          setCheckoutOpen(true);
+                        }
+                      }}
+                    />
+                  );
+                })}
               </div>
             )}
           </>
@@ -753,10 +908,14 @@ export function BuyDataFlow({
         open={checkoutOpen}
         onOpenChange={setCheckoutOpen}
         title="Confirm Payment"
-        description={`You are purchasing data for a ${network?.name ?? ""} number.`}
-        productLabel={`${network?.name ?? ""} bundle`}
+        description={
+          selectedMtnInstantCapacityGb !== null
+            ? "MTN Instant express delivery — verified for instant fulfillment."
+            : `You are purchasing data for a ${network?.name ?? ""} number.`
+        }
+        productLabel={selectedMtnInstantCapacityGb !== null ? "MTN Instant bundle" : `${network?.name ?? ""} bundle`}
         productName={bundle?.size_label}
-        productTag={<NetworkTag code={network?.code} />}
+        productTag={<NetworkTag code={network?.code} instant={selectedMtnInstantCapacityGb !== null} />}
         rows={[
           { label: "Price", value: formatGHS(basePrice) },
           ...(!payWithWallet ? [{ label: "Processing Fee (3%)", value: formatGHS(paymentFee) }] : []),

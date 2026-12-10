@@ -13,6 +13,8 @@ import VerifyPhonePage from "./pages/VerifyPhone.tsx";
 import DashboardCustomerPage from "./pages/DashboardCustomer.tsx";
 import DashboardAgentPage from "./pages/DashboardAgent.tsx";
 import PublicBuyPage from "./pages/PublicBuy.tsx";
+import MtnPackagesPage from "./pages/MtnPackagesPage.tsx";
+import MtnInstantPage from "./pages/MtnInstantPage.tsx";
 import PublicTrackPage from "./pages/PublicTrack.tsx";
 import AdminPage from "./pages/Admin.tsx";
 import AgentDashboardPage from "./pages/AgentDashboard.tsx";
@@ -76,6 +78,8 @@ const App = () => {
                   <Route path="/verify-number" element={<NumberVerificationPage />} />
                   <Route path="/submit-numbers" element={<SubmitNumbersPage />} />
                   <Route path="/buy" element={<PublicBuyPage />} />
+                  <Route path="/mtn" element={<MtnPackagesPage />} />
+                  <Route path="/mtn-instant" element={<MtnInstantPage />} />
                   <Route path="/track" element={<PublicTrackPage />} />
                   <Route path="/dashboard" element={<RequireAuth><DashboardIndex /></RequireAuth>} />
                   <Route path="/dashboard/customer" element={<RequireAuth><DashboardCustomerPage /></RequireAuth>} />

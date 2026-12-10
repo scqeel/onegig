@@ -25,6 +25,7 @@ import { StatusRibbon } from "@/components/shared/StatusRibbon";
 import { PillTab, PillTabs } from "@/components/shared/PillTabs";
 import { LoadingScreen } from "@/components/ui/LoadingScreen";
 import { formatGHS } from "@/lib/format";
+import { isMtnInstantBundle, mtnInstantCapacityGb, splitMtnBundles } from "@/lib/mtnInstant";
 import { cn } from "@/lib/utils";
 
 type Tab = "orders" | "trans" | "store";
@@ -77,6 +78,9 @@ export default function AgentStorePage({ customDomainSlug }: { customDomainSlug?
   const [selectedNetwork, setSelectedNetwork] = useState<NetworkRow | null>(null);
   const [selectedBundle, setSelectedBundle] = useState<BundleRow | null>(null);
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>("all");
+  const [mtnTier, setMtnTier] = useState<"regular" | "instant">("regular");
+  const [recipientIsMtnInstantEligible, setRecipientIsMtnInstantEligible] = useState<boolean | null>(null);
+  const selectedMtnInstantCapacityGb = mtnInstantCapacityGb(selectedNetwork?.code, selectedBundle);
   const [phone, setPhone] = useState(profile?.phone || "");
   const [momoNumber, setMomoNumber] = useState("");
   const [momoNetwork, setMomoNetwork] = useState<string>("MTN");
@@ -794,13 +798,19 @@ export default function AgentStorePage({ customDomainSlug }: { customDomainSlug?
     );
   }
 
-  const visibleBundles = bundles.filter((b) => {
-    const label = b.size_label.toLowerCase();
-    const isNonExpiry = label.includes("non-expiry") || label.includes("no-expiry");
-    if (categoryFilter === "non-expiry") return isNonExpiry;
-    if (categoryFilter === "monthly") return !isNonExpiry;
-    return true;
-  });
+  const isMtnSelected = selectedNetwork?.code?.toUpperCase() === "MTN";
+  const mtnSplit = splitMtnBundles(bundles);
+  const visibleBundles = isMtnSelected
+    ? mtnTier === "instant"
+      ? mtnSplit.instant
+      : mtnSplit.regular
+    : bundles.filter((b) => {
+        const label = b.size_label.toLowerCase();
+        const isNonExpiry = label.includes("non-expiry") || label.includes("no-expiry");
+        if (categoryFilter === "non-expiry") return isNonExpiry;
+        if (categoryFilter === "monthly") return !isNonExpiry;
+        return true;
+      });
 
   const rewardsEnabled = agent.enable_loyalty_rewards !== false;
   const storeInfoPanel = (
@@ -925,14 +935,52 @@ export default function AgentStorePage({ customDomainSlug }: { customDomainSlug?
                       </div>
                     ) : (
                       <>
-                        <PillTabs
-                          tabs={CATEGORY_TABS}
-                          value={categoryFilter}
-                          onChange={setCategoryFilter}
-                          stretch
-                          className="max-w-sm"
-                          tabClassName="py-1.5"
-                        />
+                        {isMtnSelected ? (
+                          mtnSplit.instant.length > 0 && (
+                            <div className="grid max-w-md grid-cols-2 gap-2 rounded-2xl border border-border bg-secondary/50 p-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setMtnTier("regular")}
+                                className={cn(
+                                  "flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition-all",
+                                  mtnTier === "regular"
+                                    ? "bg-[#ffcc00] text-black shadow-soft"
+                                    : "text-muted-foreground hover:text-foreground",
+                                )}
+                              >
+                                <span>MTN Non-Expiry</span>
+                                <span className="rounded-full bg-black/10 px-1.5 py-0.5 text-[10px] tabular-nums">
+                                  {mtnSplit.regular.length}
+                                </span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setMtnTier("instant")}
+                                className={cn(
+                                  "flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition-all",
+                                  mtnTier === "instant"
+                                    ? "bg-amber-950 text-[#ffcc00] shadow-soft ring-1 ring-[#ffcc00]/40 dark:bg-[#ffcc00] dark:text-amber-950"
+                                    : "text-muted-foreground hover:text-foreground",
+                                )}
+                              >
+                                <Zap className="h-3.5 w-3.5 fill-current" />
+                                <span>MTN Instant</span>
+                                <span className="rounded-full bg-current/15 px-1.5 py-0.5 text-[10px] tabular-nums">
+                                  {mtnSplit.instant.length}
+                                </span>
+                              </button>
+                            </div>
+                          )
+                        ) : (
+                          <PillTabs
+                            tabs={CATEGORY_TABS}
+                            value={categoryFilter}
+                            onChange={setCategoryFilter}
+                            stretch
+                            className="max-w-sm"
+                            tabClassName="py-1.5"
+                          />
+                        )}
 
                         {visibleBundles.length === 0 ? (
                           <div className="rounded-2xl border border-dashed border-border bg-card py-10 text-center text-xs text-muted-foreground">
@@ -940,27 +988,34 @@ export default function AgentStorePage({ customDomainSlug }: { customDomainSlug?
                           </div>
                         ) : (
                           <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 xl:grid-cols-4">
-                            {visibleBundles.map((b, idx) => (
-                              <BundleCard
-                                key={b.id}
-                                networkCode={selectedNetwork.code}
-                                networkName={selectedNetwork.name}
-                                sizeLabel={b.size_label}
-                                price={formatGHS(priceFor(b))}
-                                active={selectedBundle?.id === b.id}
-                                badge={
-                                  idx === 1 || idx === 4
-                                    ? "popular"
-                                    : idx === bundles.length - 1 && bundles.length > 2
-                                      ? "best"
-                                      : undefined
-                                }
-                                onClick={() => {
-                                  setSelectedBundle(b);
-                                  setCheckoutOpen(true);
-                                }}
-                              />
-                            ))}
+                            {visibleBundles.map((b, idx) => {
+                              const sellPrice = priceFor(b);
+                              const instant = isMtnInstantBundle(selectedNetwork.code, b.size_label);
+                              return (
+                                <BundleCard
+                                  key={b.id}
+                                  networkCode={selectedNetwork.code}
+                                  networkName={selectedNetwork.name}
+                                  sizeLabel={b.size_label}
+                                  sizeMb={b.size_mb}
+                                  price={formatGHS(sellPrice)}
+                                  numericPrice={sellPrice}
+                                  variant={instant ? "instant" : "standard"}
+                                  active={selectedBundle?.id === b.id}
+                                  badge={
+                                    idx === 1 || idx === 4
+                                      ? "popular"
+                                      : idx === visibleBundles.length - 1 && visibleBundles.length > 2
+                                        ? "best"
+                                        : undefined
+                                  }
+                                  onClick={() => {
+                                    setSelectedBundle(b);
+                                    setCheckoutOpen(true);
+                                  }}
+                                />
+                              );
+                            })}
                           </div>
                         )}
                       </>
@@ -1037,6 +1092,9 @@ export default function AgentStorePage({ customDomainSlug }: { customDomainSlug?
         payWithWallet={payWithWallet}
         onPayWithWalletChange={setPayWithWallet}
         walletBalanceLabel={formatGHS(walletBalance)}
+        mtnInstantCapacityGb={selectedMtnInstantCapacityGb}
+        isMtnInstantEligible={recipientIsMtnInstantEligible}
+        onMtnInstantEligibilityChange={setRecipientIsMtnInstantEligible}
         onPay={initiatePayment}
       />
 

@@ -46,9 +46,10 @@ const TRUST_ITEMS = [
 ];
 
 const NETWORKS = [
-  { emoji: "🟡", name: "MTN", detail: "Non-expiry bundles" },
-  { emoji: "🔴", name: "Telecel", detail: "Monthly bundles" },
-  { emoji: "🔵", name: "AirtelTigo", detail: "Monthly bundles" },
+  { emoji: "🟡", name: "MTN Non-Expiry", detail: "Zero expiry · lowest rates", to: "/mtn" },
+  { emoji: "⚡", name: "MTN Instant", detail: "Express delivery in seconds", to: "/mtn-instant" },
+  { emoji: "🔴", name: "Telecel", detail: "Monthly & non-expiry bundles", to: "/buy?network=TELECEL" },
+  { emoji: "🔵", name: "AirtelTigo", detail: "iShare & BigTime bundles", to: "/buy?network=AT" },
 ];
 
 const CARD = "overflow-hidden rounded-2xl border border-border bg-card shadow-soft";
@@ -121,13 +122,17 @@ export default function PublicBuyPage() {
             <p className={CARD_HEADING}>Networks supported</p>
             <div className="space-y-2 p-4">
               {NETWORKS.map((n) => (
-                <div key={n.name} className="flex items-center gap-3 rounded-xl border border-border bg-background px-3 py-2.5">
+                <Link
+                  key={n.name}
+                  to={n.to}
+                  className="flex items-center gap-3 rounded-xl border border-border bg-background px-3 py-2.5 transition-colors hover:border-primary/40 hover:bg-secondary/40"
+                >
                   <span className="text-xl">{n.emoji}</span>
                   <div>
                     <p className="text-sm font-semibold text-foreground">{n.name}</p>
                     <p className="text-[10px] text-muted-foreground">{n.detail}</p>
                   </div>
-                </div>
+                </Link>
               ))}
             </div>
           </div>

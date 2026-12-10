@@ -589,7 +589,8 @@ export function BuyDataFlow({
       return tierBundles.filter((b) => matchesSizeBucket(bundleSizeInGb(b.size_label, b.size_mb), sizeBucket));
     }
     return bundles.filter((b) => {
-      const isNonExpiry = b.size_label.toLowerCase().includes("non-expiry") || b.size_label.toLowerCase().includes("no-expiry");
+      const label = String(b.size_label ?? "").toLowerCase();
+      const isNonExpiry = label.includes("non-expiry") || label.includes("no-expiry");
       if (categoryFilter === "non-expiry") return isNonExpiry;
       if (categoryFilter === "monthly") return !isNonExpiry;
       return true;

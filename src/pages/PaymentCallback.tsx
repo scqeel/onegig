@@ -87,7 +87,7 @@ export default function PaymentCallbackPage() {
       }
 
       toast({ title: "Payment successful", description: "Your order has been processed." });
-      nav("/dashboard/track", { replace: true });
+      nav(`/track?ref=${encodeURIComponent(transaction_id)}`, { replace: true });
     };
 
     run();

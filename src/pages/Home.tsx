@@ -85,8 +85,8 @@ export default function HomePage() {
   const nav = useNavigate();
   const { data: settings } = useSettings();
   const { data: networks = [] } = useNetworks();
-  const dataNetworks = networks.filter((n) => DATA_NETWORK_CODES.includes(n.code.toUpperCase()));
-  const mtnNetwork = dataNetworks.find((n) => n.code.toUpperCase() === "MTN");
+  const dataNetworks = networks.filter((n) => DATA_NETWORK_CODES.includes(String(n.code ?? "").toUpperCase()));
+  const mtnNetwork = dataNetworks.find((n) => String(n.code ?? "").toUpperCase() === "MTN");
   const [pickedTab, setPickedTab] = useState<string | null>(null);
   const isInstantTab = pickedTab === MTN_INSTANT_TAB;
   const network = isInstantTab

@@ -5,6 +5,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useSettings } from "@/hooks/useSettings";
 import { supabase } from "@/integrations/supabase/client";
 import { formatGHS } from "@/lib/format";
+import { safeCopyToClipboard } from "@/lib/safeStorage";
 import { Confetti } from "@/components/Confetti";
 import { 
   GraduationCap, 
@@ -202,7 +203,7 @@ export function ResultCheckerFlow({ onSuccess }: { onSuccess?: () => void }) {
   }, [phase, orderRef]);
 
   const copyToClipboard = (text: string, idx: number) => {
-    navigator.clipboard.writeText(text);
+    void safeCopyToClipboard(text);
     setCopiedIndex(idx);
     setTimeout(() => setCopiedIndex(null), 2000);
     toast({ title: "Copied to clipboard!" });

@@ -3,6 +3,7 @@ import { AlertTriangle, Check, CheckCircle2, Copy, CreditCard, Loader2, Lock, Sm
 import { Confetti } from "@/components/Confetti";
 import { Button } from "@/components/ui/button";
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
+import { safeCopyToClipboard } from "@/lib/safeStorage";
 import { cn } from "@/lib/utils";
 
 const SCREEN = "mx-auto w-full max-w-md animate-in fade-in duration-300";
@@ -204,7 +205,7 @@ function CopyReference({ reference }: { reference: string }) {
       type="button"
       aria-label="Copy reference"
       onClick={() => {
-        navigator.clipboard.writeText(reference);
+        void safeCopyToClipboard(reference);
         setCopied(true);
         setTimeout(() => setCopied(false), 2000);
       }}

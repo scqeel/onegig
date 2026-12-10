@@ -442,7 +442,7 @@ export function AdminOrdersTab() {
                       </p>
                       {o.source && (
                         <span className="mt-1 inline-block rounded-md bg-secondary border border-border px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-widest text-muted-foreground/80">
-                          {o.source.replace("_", " ")}
+                          {String(o.source).replace("_", " ")}
                         </span>
                       )}
                     </td>

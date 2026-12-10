@@ -6,6 +6,7 @@ import { useSettings } from "@/hooks/useSettings";
 import { InstallPromptModal } from "@/components/ui/InstallPromptModal";
 import { InAppNotificationListener } from "@/components/ui/InAppNotificationListener";
 import { DraggableWhatsApp } from "@/components/agent/DraggableWhatsApp";
+import { safeLocalStorageGet, safeLocalStorageSet } from "@/lib/safeStorage";
 
 export function AppShell({ children }: { children: ReactNode }) {
   const loc = useLocation();
@@ -24,14 +25,14 @@ export function AppShell({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (popupNotice) {
       const key = `notice:${popupNotice}`;
-      setDismissed(window.localStorage.getItem(key) === "1");
+      setDismissed(safeLocalStorageGet(key) === "1");
     }
   }, [popupNotice]);
 
   const dismissNotice = () => {
     if (!popupNotice) return;
     const key = `notice:${popupNotice}`;
-    window.localStorage.setItem(key, "1");
+    safeLocalStorageSet(key, "1");
     setDismissed(true);
   };
 

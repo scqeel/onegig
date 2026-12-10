@@ -21,6 +21,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { DashboardLayout } from "@/components/dashboard/DashboardLayout";
 import { formatGHS } from "@/lib/format";
+import { safeCopyToClipboard } from "@/lib/safeStorage";
 import { Button } from "@/components/ui/button";
 import { OrderStatusBadge } from "@/components/ui/OrderStatusBadge";
 
@@ -28,18 +29,21 @@ export default function DashboardCustomerPage() {
   const { session } = useAuth();
   const [copiedRef, setCopiedRef] = useState<string | null>(null);
 
+  const orderRefOf = (o: any) => String(o?.reference || o?.payment_reference || o?.tx_ref || o?.id || "");
+
   const copyReceipt = (o: any) => {
+    const ref = orderRefOf(o);
     const text = `OneGig Data Receipt
 -------------------
-Reference: ${o.tx_ref}
-Network: ${o.network?.name}
-Bundle: ${o.bundle?.size_label}
-Recipient: ${o.recipient_phone}
-Date: ${new Date(o.created_at).toLocaleString()}
+Reference: ${ref}
+Network: ${o.network?.name ?? ""}
+Bundle: ${o.bundle?.size_label ?? ""}
+Recipient: ${o.recipient_phone ?? ""}
+Date: ${o.created_at ? new Date(o.created_at).toLocaleString() : ""}
 Price: ${formatGHS(o.sell_price)}
-Status: ${o.status.toUpperCase()}`;
-    navigator.clipboard.writeText(text);
-    setCopiedRef(o.tx_ref);
+Status: ${String(o.status ?? "").toUpperCase()}`;
+    void safeCopyToClipboard(text);
+    setCopiedRef(ref);
     setTimeout(() => setCopiedRef(null), 2000);
   };
   
@@ -179,9 +183,9 @@ Status: ${o.status.toUpperCase()}`;
                         </div>
                         <p className="mt-1 text-sm text-muted-foreground">{o.recipient_phone}</p>
                         <div className="mt-2 flex items-center gap-2 text-[11px] text-muted-foreground">
-                          <span className="flex items-center gap-1"><Calendar className="h-3 w-3" /> {new Date(o.created_at).toLocaleDateString()}</span>
+                          <span className="flex items-center gap-1"><Calendar className="h-3 w-3" /> {o.created_at ? new Date(o.created_at).toLocaleDateString() : ""}</span>
                           <span>•</span>
-                          <span className="font-mono">{o.tx_ref}</span>
+                          <span className="font-mono">{orderRefOf(o)}</span>
                         </div>
                       </div>
                     </div>
@@ -194,11 +198,11 @@ Status: ${o.status.toUpperCase()}`;
                           onClick={() => copyReceipt(o)}
                           className="h-8 rounded-lg text-xs font-semibold"
                         >
-                          {copiedRef === o.tx_ref ? <Check className="mr-1 h-3 w-3 text-emerald-500" /> : <Copy className="mr-1 h-3 w-3" />}
-                          {copiedRef === o.tx_ref ? "Copied" : "Copy"}
+                          {copiedRef === orderRefOf(o) ? <Check className="mr-1 h-3 w-3 text-emerald-500" /> : <Copy className="mr-1 h-3 w-3" />}
+                          {copiedRef === orderRefOf(o) ? "Copied" : "Copy"}
                         </Button>
                         <Button asChild variant="ghost" size="sm" className="h-8 rounded-lg text-xs font-semibold">
-                          <Link to={`/track?ref=${o.tx_ref}`}>Details <ExternalLink className="ml-1.5 h-3 w-3" /></Link>
+                          <Link to={`/track?ref=${encodeURIComponent(orderRefOf(o) || o.recipient_phone || "")}`}>Details <ExternalLink className="ml-1.5 h-3 w-3" /></Link>
                         </Button>
                       </div>
                     </div>

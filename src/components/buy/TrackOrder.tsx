@@ -56,21 +56,27 @@ export function TrackOrder() {
         return;
       }
 
-      let mapped: OrderResult[] = (data ?? []).map((o: any) => ({
-        id: o.id,
-        reference: o.reference,
-        payment_reference: o.payment_reference,
-        recipient_phone: o.recipient_phone,
-        status: o.status,
-        sell_price: Number(o.sell_price || 0),
-        created_at: o.created_at,
-        notes: o.notes,
-        bundle: o.bundle_size_label ? { size_label: o.bundle_size_label } : null,
-        network: o.network_name ? { name: o.network_name, logo_emoji: o.network_logo_emoji } : null,
-      }));
+      const rows = Array.isArray(data) ? data : [];
+      let mapped: OrderResult[] = rows
+        .filter((o: any) => o && typeof o === "object" && o.id)
+        .map((o: any) => ({
+          id: String(o.id),
+          reference: String(o.reference ?? o.payment_reference ?? o.id),
+          payment_reference: o.payment_reference ?? null,
+          recipient_phone: String(o.recipient_phone ?? ""),
+          status: String(o.status ?? "processing"),
+          sell_price: Number(o.sell_price || 0),
+          created_at: String(o.created_at ?? ""),
+          notes: o.notes ?? null,
+          bundle: o.bundle_size_label ? { size_label: String(o.bundle_size_label) } : null,
+          network: o.network_name ? { name: String(o.network_name), logo_emoji: String(o.network_logo_emoji ?? "") } : null,
+        }));
 
       if (mapped.length === 0) {
         const digits = raw.replace(/\D/g, "");
+        const sanitized = raw.replace(/[,()]/g, "").trim();
+        const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sanitized);
+
         let qBuilder = supabase
           .from("orders")
           .select("id, reference, payment_reference, recipient_phone, status, sell_price, created_at, notes, bundle:bundles(size_label), network:networks(name, logo_emoji)")
@@ -79,24 +85,35 @@ export function TrackOrder() {
 
         if (digits.length >= 9) {
           qBuilder = qBuilder.like("recipient_phone", `%${digits.slice(-9)}`);
-        } else {
-          qBuilder = qBuilder.or(`reference.ilike.%${raw}%,payment_reference.ilike.%${raw}%,id.eq.${raw}`);
+        } else if (sanitized) {
+          const filters = [
+            `reference.ilike.%${sanitized}%`,
+            `payment_reference.ilike.%${sanitized}%`,
+            ...(isUuid ? [`id.eq.${sanitized}`] : []),
+          ];
+          qBuilder = qBuilder.or(filters.join(","));
         }
 
         const { data: directOrders } = await qBuilder;
-        if (directOrders && directOrders.length > 0) {
-          mapped = directOrders.map((o: any) => ({
-            id: o.id,
-            reference: o.reference,
-            payment_reference: o.payment_reference,
-            recipient_phone: o.recipient_phone,
-            status: o.status,
-            sell_price: Number(o.sell_price || 0),
-            created_at: o.created_at,
-            notes: o.notes,
-            bundle: o.bundle ? { size_label: (o.bundle as any).size_label } : null,
-            network: o.network ? { name: (o.network as any).name, logo_emoji: (o.network as any).logo_emoji } : null,
-          }));
+        if (Array.isArray(directOrders) && directOrders.length > 0) {
+          mapped = directOrders
+            .filter((o: any) => o && typeof o === "object" && o.id)
+            .map((o: any) => {
+              const bundleObj = Array.isArray(o.bundle) ? o.bundle[0] : o.bundle;
+              const networkObj = Array.isArray(o.network) ? o.network[0] : o.network;
+              return {
+                id: String(o.id),
+                reference: String(o.reference ?? o.payment_reference ?? o.id),
+                payment_reference: o.payment_reference ?? null,
+                recipient_phone: String(o.recipient_phone ?? ""),
+                status: String(o.status ?? "processing"),
+                sell_price: Number(o.sell_price || 0),
+                created_at: String(o.created_at ?? ""),
+                notes: o.notes ?? null,
+                bundle: bundleObj?.size_label ? { size_label: String(bundleObj.size_label) } : null,
+                network: networkObj?.name ? { name: String(networkObj.name), logo_emoji: String(networkObj.logo_emoji ?? "") } : null,
+              };
+            });
         }
       }
 
@@ -119,32 +136,42 @@ export function TrackOrder() {
     }
   }, [searchParams, fetchOrders]);
 
-const SUPABASE_URL = "https://huvuogyvgeoqiqltbgcw.supabase.co";
-const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imh1dnVvZ3l2Z2VvcWlxbHRiZ2N3Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzU0MjY1MDYsImV4cCI6MjA5MTAwMjUwNn0.uysmVkP3O00NZaT4ucojUmJAHSA9HB6IUCl7wZCUvVQ";
+  const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL || "https://huvuogyvgeoqiqltbgcw.supabase.co";
+  const SUPABASE_ANON_KEY =
+    import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
+    "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imh1dnVvZ3l2Z2VvcWlxbHRiZ2N3Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzU0MjY1MDYsImV4cCI6MjA5MTAwMjUwNn0.uysmVkP3O00NZaT4ucojUmJAHSA9HB6IUCl7wZCUvVQ";
 
-async function checkOrderStatusNoLock(orderId: string) {
-  return fetch(`${SUPABASE_URL}/functions/v1/admin-provider-action`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "apikey": SUPABASE_ANON_KEY,
-      "Authorization": `Bearer ${SUPABASE_ANON_KEY}`,
-    },
-    body: JSON.stringify({ action: "check_order_status", order_id: orderId }),
-  });
-}
+  const checkOrderStatusNoLock = useCallback(async (orderId: string) => {
+    return fetch(`${SUPABASE_URL}/functions/v1/admin-provider-action`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        apikey: SUPABASE_ANON_KEY,
+        Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+      },
+      body: JSON.stringify({ action: "check_order_status", order_id: orderId }),
+    });
+  }, [SUPABASE_URL, SUPABASE_ANON_KEY]);
 
   // 4-Second Auto-Polling & 10-Second Live Provider Sync for active processing orders
   const processingOrderIds = orders
     ?.filter((o) => ["pending", "processing"].includes(o.status))
     .map((o) => o.id)
+    .filter(Boolean)
     .join(",");
+
+  const trackedOrderIdsKey = orders
+    ?.map((o) => o.id)
+    .filter(Boolean)
+    .slice(0, 50)
+    .join(",") ?? "";
 
   useEffect(() => {
     if (!query.trim() || !processingOrderIds) {
       return;
     }
-    const ids = processingOrderIds.split(",");
+    const ids = processingOrderIds.split(",").filter(Boolean);
+    if (!ids.length) return;
 
     const interval = setInterval(() => {
       fetchOrders(query);
@@ -167,54 +194,75 @@ async function checkOrderStatusNoLock(orderId: string) {
       clearInterval(interval);
       clearInterval(syncInterval);
     };
-  }, [query, processingOrderIds, fetchOrders]);
+  }, [query, processingOrderIds, fetchOrders, checkOrderStatusNoLock]);
 
-  // Real-time Postgres Channel Listener
+  // Real-time Postgres Channel Listener (keyed by order IDs so 4s polling doesn't thrash channels)
   useEffect(() => {
-    if (!orders || !orders.length) return;
+    if (!trackedOrderIdsKey) return;
 
-    const orderIds = orders.map((o) => o.id);
-    if (channelRef.current) {
-      supabase.removeChannel(channelRef.current);
+    try {
+      if (channelRef.current) {
+        supabase.removeChannel(channelRef.current);
+        channelRef.current = null;
+      }
+
+      const ch = supabase
+        .channel(`track-orders-live-${Date.now()}`)
+        .on(
+          "postgres_changes",
+          {
+            event: "UPDATE",
+            schema: "public",
+            table: "orders",
+            filter: `id=in.(${trackedOrderIdsKey})`,
+          },
+          (payload) => {
+            const updated = payload?.new as { id?: string; status?: string; notes?: string | null } | undefined;
+            if (!updated?.id) return;
+            setOrders((prev) =>
+              prev
+                ? prev.map((o) =>
+                    o.id === updated.id
+                      ? {
+                          ...o,
+                          status: updated.status ? String(updated.status) : o.status,
+                          notes: updated.notes !== undefined ? updated.notes : o.notes,
+                        }
+                      : o
+                  )
+                : prev
+            );
+            setLastUpdated(new Date());
+          }
+        )
+        .subscribe();
+
+      channelRef.current = ch;
+    } catch (err) {
+      console.warn("Realtime order tracking unavailable; falling back to polling:", err);
     }
 
-    const ch = supabase
-      .channel(`track-orders-live-${Date.now()}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "UPDATE",
-          schema: "public",
-          table: "orders",
-          filter: `id=in.(${orderIds.join(",")})`,
-        },
-        (payload) => {
-          setOrders((prev) =>
-            prev
-              ? prev.map((o) =>
-                  o.id === payload.new.id
-                    ? { ...o, status: payload.new.status, notes: payload.new.notes }
-                    : o
-                )
-              : prev
-          );
-          setLastUpdated(new Date());
-        }
-      )
-      .subscribe();
-
-    channelRef.current = ch;
-
     return () => {
-      if (channelRef.current) supabase.removeChannel(channelRef.current);
+      try {
+        if (channelRef.current) {
+          supabase.removeChannel(channelRef.current);
+          channelRef.current = null;
+        }
+      } catch {
+        // Ignore cleanup errors
+      }
     };
-  }, [orders]);
+  }, [trackedOrderIdsKey]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!query.trim()) return;
-    setSearchParams({ ref: query.trim() });
-    fetchOrders(query.trim());
+    const trimmed = query.trim();
+    if (!trimmed) return;
+    if (searchParams.get("ref") === trimmed) {
+      fetchOrders(trimmed);
+    } else {
+      setSearchParams({ ref: trimmed });
+    }
   };
 
   const anyActive = orders?.some((o) => getOrderProgress(o.status).isActive);

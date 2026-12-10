@@ -22,6 +22,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/contexts/AuthContext";
 import { useUnreadNotifications } from "@/hooks/useNotifications";
+import { safeLocalStorageGet, safeLocalStorageRemove } from "@/lib/safeStorage";
 
 type SidebarItem = {
   label: string;
@@ -75,8 +76,8 @@ export function DashboardLayout({
   const [momoName, setMomoName] = useState("");
 
   useEffect(() => {
-    const showPrompt = localStorage.getItem("show_profile_completion_prompt") === "true";
-    const name = localStorage.getItem("resolved_profile_name");
+    const showPrompt = safeLocalStorageGet("show_profile_completion_prompt") === "true";
+    const name = safeLocalStorageGet("resolved_profile_name");
     if (showPrompt && name) {
       setMomoName(name);
       setPromptOpen(true);
@@ -84,15 +85,15 @@ export function DashboardLayout({
   }, [profile]);
 
   const handleReviewProfile = () => {
-    localStorage.removeItem("show_profile_completion_prompt");
-    localStorage.removeItem("resolved_profile_name");
+    safeLocalStorageRemove("show_profile_completion_prompt");
+    safeLocalStorageRemove("resolved_profile_name");
     setPromptOpen(false);
     nav("/dashboard/profile");
   };
 
   const handleClosePrompt = () => {
-    localStorage.removeItem("show_profile_completion_prompt");
-    localStorage.removeItem("resolved_profile_name");
+    safeLocalStorageRemove("show_profile_completion_prompt");
+    safeLocalStorageRemove("resolved_profile_name");
     setPromptOpen(false);
   };
 

@@ -7,10 +7,10 @@ import {
   isChristmasSeason,
 } from "@/constants/festiveSeason";
 import { cn } from "@/lib/utils";
+import { safeLocalStorageGet, safeLocalStorageSet } from "@/lib/safeStorage";
 
 function readSnowfallPreference(): boolean {
-  if (typeof window === "undefined") return true;
-  return window.localStorage.getItem(SNOWFALL_PREFERENCE_STORAGE_KEY) !== "off";
+  return safeLocalStorageGet(SNOWFALL_PREFERENCE_STORAGE_KEY) !== "off";
 }
 
 /**
@@ -31,7 +31,7 @@ export function FestiveThemeController() {
 
   const toggleSnowfall = () => {
     const nextSnowfallState = !snowfallIsEnabled;
-    window.localStorage.setItem(SNOWFALL_PREFERENCE_STORAGE_KEY, nextSnowfallState ? "on" : "off");
+    safeLocalStorageSet(SNOWFALL_PREFERENCE_STORAGE_KEY, nextSnowfallState ? "on" : "off");
     setSnowfallIsEnabled(nextSnowfallState);
   };
 

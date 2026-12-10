@@ -1,18 +1,24 @@
 export const formatGHS = (n: number | string | null | undefined): string => {
-  const v = typeof n === "string" ? parseFloat(n) : n ?? 0;
-  return new Intl.NumberFormat("en-GH", {
-    style: "currency",
-    currency: "GHS",
-    minimumFractionDigits: 2,
-  }).format(v);
+  const parsed = typeof n === "string" ? parseFloat(n) : Number(n ?? 0);
+  const v = Number.isFinite(parsed) ? parsed : 0;
+  try {
+    return new Intl.NumberFormat("en-GH", {
+      style: "currency",
+      currency: "GHS",
+      minimumFractionDigits: 2,
+    }).format(v);
+  } catch {
+    return `GH₵${v.toFixed(2)}`;
+  }
 };
 
 export const formatPhone = (raw: string): string => {
-  const digits = raw.replace(/\D/g, "");
+  const safe = String(raw ?? "");
+  const digits = safe.replace(/\D/g, "");
   if (digits.startsWith("233")) return "+" + digits;
   if (digits.startsWith("0")) return "+233" + digits.slice(1);
   if (digits.length === 9) return "+233" + digits;
-  return raw;
+  return safe;
 };
 
 export const isSamePhoneNumber = (num1?: string | null, num2?: string | null): boolean => {
@@ -72,8 +78,11 @@ export const formatGB = (mb: number): string => {
   return `${mb}MB`;
 };
 
-export const timeAgo = (iso: string): string => {
-  const diff = Date.now() - new Date(iso).getTime();
+export const timeAgo = (iso?: string | null): string => {
+  if (!iso) return "";
+  const ts = new Date(iso).getTime();
+  if (!Number.isFinite(ts)) return "";
+  const diff = Math.max(0, Date.now() - ts);
   const m = Math.floor(diff / 60000);
   if (m < 1) return "just now";
   if (m < 60) return `${m}m ago`;

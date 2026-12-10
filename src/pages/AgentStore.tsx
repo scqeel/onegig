@@ -25,6 +25,7 @@ import { StatusRibbon } from "@/components/shared/StatusRibbon";
 import { PillTab, PillTabs } from "@/components/shared/PillTabs";
 import { LoadingScreen } from "@/components/ui/LoadingScreen";
 import { formatGHS } from "@/lib/format";
+import { safeCopyToClipboard, safeLocalStorageGet, safeLocalStorageSet, safeSessionStorageGet, safeSessionStorageSet } from "@/lib/safeStorage";
 import { isMtnInstantBundle, mtnInstantCapacityGb, splitMtnBundles } from "@/lib/mtnInstant";
 import { cn } from "@/lib/utils";
 
@@ -284,13 +285,13 @@ export default function AgentStorePage({ customDomainSlug }: { customDomainSlug?
 
   // Widget settings
   const [widgetEnabled, setWidgetEnabled] = useState(() => {
-    return localStorage.getItem("og_whatsapp_widget") !== "false";
+    return safeLocalStorageGet("og_whatsapp_widget") !== "false";
   });
 
   const toggleWidget = () => {
     const newState = !widgetEnabled;
     setWidgetEnabled(newState);
-    localStorage.setItem("og_whatsapp_widget", String(newState));
+    safeLocalStorageSet("og_whatsapp_widget", String(newState));
   };
 
 
@@ -313,10 +314,10 @@ export default function AgentStorePage({ customDomainSlug }: { customDomainSlug?
   // Log page_view storefront analytics
   useEffect(() => {
     if (agent?.id) {
-      let sessionToken = sessionStorage.getItem("storefront_session");
+      let sessionToken = safeSessionStorageGet("storefront_session");
       if (!sessionToken) {
-        sessionToken = crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).substring(2);
-        sessionStorage.setItem("storefront_session", sessionToken);
+        sessionToken = crypto?.randomUUID ? crypto.randomUUID() : Math.random().toString(36).substring(2);
+        safeSessionStorageSet("storefront_session", sessionToken);
       }
       supabase
         .from("storefront_analytics")
@@ -467,7 +468,7 @@ export default function AgentStorePage({ customDomainSlug }: { customDomainSlug?
         clearInterval(interval);
         
         // Log storefront payment_success analytics
-        const sessionToken = sessionStorage.getItem("storefront_session") || "anonymous";
+        const sessionToken = safeSessionStorageGet("storefront_session") || "anonymous";
         supabase
           .from("storefront_analytics")
           .insert({
@@ -539,7 +540,7 @@ export default function AgentStorePage({ customDomainSlug }: { customDomainSlug?
     setPhase("processing");
     
     // Log storefront checkout_initiated analytics
-    const sessionToken = sessionStorage.getItem("storefront_session") || "anonymous";
+    const sessionToken = safeSessionStorageGet("storefront_session") || "anonymous";
     supabase
       .from("storefront_analytics")
       .insert({
@@ -747,7 +748,7 @@ export default function AgentStorePage({ customDomainSlug }: { customDomainSlug?
         url: window.location.href,
       }).catch(console.error);
     } else {
-      navigator.clipboard.writeText(window.location.href);
+      void safeCopyToClipboard(window.location.href);
       toast({
         title: "Link Copied!",
         description: "Store link copied to clipboard.",
@@ -805,7 +806,7 @@ export default function AgentStorePage({ customDomainSlug }: { customDomainSlug?
       ? mtnSplit.instant
       : mtnSplit.regular
     : bundles.filter((b) => {
-        const label = b.size_label.toLowerCase();
+        const label = String(b.size_label ?? "").toLowerCase();
         const isNonExpiry = label.includes("non-expiry") || label.includes("no-expiry");
         if (categoryFilter === "non-expiry") return isNonExpiry;
         if (categoryFilter === "monthly") return !isNonExpiry;
@@ -896,14 +897,14 @@ export default function AgentStorePage({ customDomainSlug }: { customDomainSlug?
                   <h2 className="text-lg font-bold text-foreground">Choose Network</h2>
                   <div className="flex gap-2.5">
                     {STORE_NETWORKS.map((net) => {
-                      const isActive = net.codes.includes(selectedNetwork?.code.toLowerCase() ?? "");
+                      const isActive = net.codes.includes(String(selectedNetwork?.code ?? "").toLowerCase());
                       return (
                         <button
                           key={net.id}
                           type="button"
                           aria-pressed={isActive}
                           onClick={() => {
-                            const match = networks.find((n) => net.codes.includes(n.code.toLowerCase()));
+                            const match = networks.find((n) => net.codes.includes(String(n.code ?? "").toLowerCase()));
                             if (match) {
                               setSelectedNetwork(match);
                               setSelectedBundle(null);

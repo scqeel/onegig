@@ -4,6 +4,7 @@ import { AlertTriangle, Check, CheckCircle2, Copy, Loader2, MessageCircle, Refre
 import { Button } from "@/components/ui/button";
 import { NetworkTag } from "@/components/buy/BundleCard";
 import { formatGHS, timeAgo } from "@/lib/format";
+import { safeCopyToClipboard } from "@/lib/safeStorage";
 import { getOrderProgress, networkTagCode, OrderStepState } from "@/lib/orderProgress";
 import { cn } from "@/lib/utils";
 
@@ -111,7 +112,7 @@ export function TrackOrderCard({
               type="button"
               aria-label="Copy reference"
               onClick={() => {
-                navigator.clipboard.writeText(reference);
+                void safeCopyToClipboard(reference);
                 setCopied(true);
                 setTimeout(() => setCopied(false), 2000);
               }}

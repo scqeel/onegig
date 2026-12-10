@@ -4,6 +4,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { BecomeAgent } from "@/components/buy/BecomeAgent";
 import { Store, X, Check, ArrowRight, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { safeSessionStorageGet, safeSessionStorageSet } from "@/lib/safeStorage";
 
 const FEATURES = [
   "Cheaper prices than normal users",
@@ -25,7 +26,7 @@ export function AgentPromoModal() {
 
   useEffect(() => {
     if (!loading && !isAgent) {
-      const closed = sessionStorage.getItem("agent_promo_closed");
+      const closed = safeSessionStorageGet("agent_promo_closed");
       if (!closed) {
         const timer = setTimeout(() => setOpen(true), 600);
         return () => clearTimeout(timer);
@@ -38,7 +39,7 @@ export function AgentPromoModal() {
   const handleClose = () => {
     setOpen(false);
     setShowCheckout(false);
-    sessionStorage.setItem("agent_promo_closed", "true");
+    safeSessionStorageSet("agent_promo_closed", "true");
   };
 
   const handleBecomeAgentClick = () => {

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Download, X, Smartphone, Wifi } from "lucide-react";
+import { safeLocalStorageGet, safeLocalStorageSet } from "@/lib/safeStorage";
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -18,12 +19,12 @@ export function PWAInstallBanner() {
 
   useEffect(() => {
     // Don't show if already installed (running in standalone mode)
-    if (window.matchMedia("(display-mode: standalone)").matches) return;
+    if (window.matchMedia?.("(display-mode: standalone)").matches) return;
 
     // Don't show if permanently dismissed or snoozed
-    const dismissedUntil = localStorage.getItem(DISMISSED_UNTIL_KEY);
+    const dismissedUntil = safeLocalStorageGet(DISMISSED_UNTIL_KEY);
     if (dismissedUntil && Date.now() < Number(dismissedUntil)) return;
-    if (localStorage.getItem(DISMISSED_KEY) === "permanent") return;
+    if (safeLocalStorageGet(DISMISSED_KEY) === "permanent") return;
 
     // Detect iOS
     const ios =
@@ -62,10 +63,10 @@ export function PWAInstallBanner() {
   const handleDismiss = (permanent = false) => {
     setVisible(false);
     if (permanent) {
-      localStorage.setItem(DISMISSED_KEY, "permanent");
+      safeLocalStorageSet(DISMISSED_KEY, "permanent");
     } else {
       // Snooze for 3 days
-      localStorage.setItem(DISMISSED_UNTIL_KEY, String(Date.now() + 3 * 24 * 60 * 60 * 1000));
+      safeLocalStorageSet(DISMISSED_UNTIL_KEY, String(Date.now() + 3 * 24 * 60 * 60 * 1000));
     }
   };
 

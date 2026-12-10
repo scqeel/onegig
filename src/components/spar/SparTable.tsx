@@ -1,5 +1,5 @@
 import { useEffect, useState, type CSSProperties } from "react";
-import { Bot, RotateCw, Shuffle, Sparkles, User, Volume2, VolumeX } from "lucide-react";
+import { Bot, Eye, RotateCw, Shuffle, Sparkles, User, Volume2, VolumeX } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import {
@@ -263,6 +263,8 @@ export function SparTable({
   sessionWins = { human: 0, opponent: 0 },
   handOverlayResult = null,
   onNextHand,
+  isSpectator = false,
+  spectatorCount = 0,
 }: {
   gameState: SparGameState;
   trickFeedback: TrickFeedback | null;
@@ -284,6 +286,8 @@ export function SparTable({
   sessionWins?: { human: number; opponent: number };
   handOverlayResult?: HandResult | null;
   onNextHand?: () => void;
+  isSpectator?: boolean;
+  spectatorCount?: number;
 }) {
   const [followHint, setFollowHint] = useState<string | null>(null);
 
@@ -308,6 +312,7 @@ export function SparTable({
     gameState.cardsOnTable[0] ?? (trickFeedback ? gameState.lastCompletedTrick?.leadCard : undefined);
 
   const isHumanTurn =
+    !isSpectator &&
     dealStage === "active" &&
     !isHumanInputBlocked &&
     gameState.currentTurn === "human" &&
@@ -361,6 +366,11 @@ export function SparTable({
         <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-white/90">
           <div className="flex items-center gap-1.5">
             <span className="rounded-full bg-black/25 px-2.5 py-0.5">Hand {gameState.handNumber}</span>
+            {spectatorCount > 0 && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-black/30 px-2 py-0.5 text-[10px] font-bold text-sky-200">
+                <Eye className="h-3 w-3" /> {spectatorCount}
+              </span>
+            )}
             {onToggleMute && (
               <button
                 type="button"
@@ -526,13 +536,17 @@ export function SparTable({
                     style={dealStage === "dealing" && isDealt ? { animationDelay: `${(idx % 3) * 70}ms` } : undefined}
                   >
                     {isDealt && stillInHand && (
-                      <SparPlayingCard
-                        card={card}
-                        size="regular"
-                        isPlayable={playable}
-                        onPlay={onHumanPlay}
-                        onBlockedClick={isHumanTurn ? handleBlockedCardClick : undefined}
-                      />
+                      isSpectator ? (
+                        <SparCardBack size="regular" />
+                      ) : (
+                        <SparPlayingCard
+                          card={card}
+                          size="regular"
+                          isPlayable={playable}
+                          onPlay={onHumanPlay}
+                          onBlockedClick={isHumanTurn ? handleBlockedCardClick : undefined}
+                        />
+                      )
                     )}
                   </div>
                 );
@@ -544,8 +558,8 @@ export function SparTable({
             <div className="min-w-0 text-[10px] leading-tight text-white/80 sm:text-[11px]">
               <p className="font-bold text-white/95">Score</p>
               <p className="truncate tabular-nums">
-                You: <strong className="text-amber-200">{gameState.scores.human}</strong>
-                {sessionWins.human > 0 && <span className="text-white/60"> ({sessionWins.human}W)</span>}
+                {isSpectator ? playerName : "You"}: <strong className="text-amber-200">{gameState.scores.human}</strong>
+                {!isSpectator && sessionWins.human > 0 && <span className="text-white/60"> ({sessionWins.human}W)</span>}
               </p>
               <p className="truncate tabular-nums">
                 {opponentName}: <strong className="text-white">{gameState.scores.computer}</strong>

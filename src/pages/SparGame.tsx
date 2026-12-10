@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
+  Bell,
+  BellRing,
   BookOpen,
   Bot,
   Check,
   Copy,
+  Eye,
   Flame,
   Globe,
   Loader2,
@@ -20,6 +23,10 @@ import { PublicLayout } from "@/components/PublicLayout";
 import { SparTable, type TableDealStage, type TrickFeedback } from "@/components/spar/SparTable";
 import { SparPlayingCard } from "@/components/spar/SparPlayingCard";
 import { SparLeaderboardCard } from "@/components/spar/SparLeaderboardCard";
+import { SparTournamentsPanel } from "@/components/spar/SparTournamentsPanel";
+import { SparFriendsPanel } from "@/components/spar/SparFriendsPanel";
+import { SparWatchLivePanel } from "@/components/spar/SparWatchLivePanel";
+import { SparTableChat } from "@/components/spar/SparTableChat";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -34,6 +41,7 @@ import {
 import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/hooks/use-toast";
 import { supabase } from "@/integrations/supabase/client";
+import { subscribeToPushNotifications } from "@/lib/push";
 import { cn } from "@/lib/utils";
 import { safeCopyToClipboard, safeLocalStorageGet, safeLocalStorageSet } from "@/lib/safeStorage";
 import { chooseComputerCard, type ComputerDifficulty } from "@/lib/spar/sparComputerPlayer";
@@ -72,6 +80,14 @@ import {
   type SparRoomRow,
 } from "@/lib/spar/sparMultiplayer";
 import {
+  buildSparInviteUrl,
+  createAndSendInvitation,
+  fetchMyPendingInvitations,
+  fetchRoomByCode,
+  respondInvitation,
+  type SparInvitationRow,
+} from "@/lib/spar/sparSocial";
+import {
   isSparMuted,
   playBonusWinSound,
   playCardSlapSound,
@@ -90,7 +106,7 @@ const TRICK_FEEDBACK_MS = 900;
 const TURN_DURATION_SECONDS = 60;
 const TARGET_SCORE_OPTIONS = [5, 10];
 
-type LobbyTab = "computer" | "friends" | "online" | "leaderboard";
+type LobbyTab = "computer" | "friends" | "online" | "tournaments" | "watch" | "leaderboard";
 
 interface SparMatchRecord {
   wins: number;
@@ -145,7 +161,17 @@ function buildStatusMessage(
   gameState: SparGameState,
   trickFeedback: TrickFeedback | null,
   opponentLabel: string,
+  bottomLabel: string,
+  isSpectator: boolean,
 ): string {
+  if (isSpectator) {
+    if (trickFeedback) {
+      return `${trickFeedback.winner === "human" ? bottomLabel : opponentLabel} won Trick ${trickFeedback.trickNumber}!`;
+    }
+    if (gameState.phase !== "playing") return "Hand complete";
+    return `${gameState.currentTurn === "human" ? bottomLabel : opponentLabel}'s turn to play`;
+  }
+
   if (trickFeedback) {
     return trickFeedback.winner === "human" ? "You win the trick!" : `${opponentLabel} wins the trick.`;
   }
@@ -223,6 +249,14 @@ function OptionButton({
   );
 }
 
+function resolveInitialTab(params: URLSearchParams): LobbyTab {
+  const t = params.get("tab")?.toLowerCase();
+  if (t === "tournaments" || t === "friends" || t === "online" || t === "watch" || t === "leaderboard") return t;
+  if (params.get("room") || params.get("invite")) return "friends";
+  if (params.get("watch")) return "watch";
+  return "computer";
+}
+
 export default function SparGamePage() {
   const { user, profile } = useAuth();
   const { toast } = useToast();
@@ -237,10 +271,14 @@ export default function SparGamePage() {
   const [editingName, setEditingName] = useState(false);
   const [nameDraft, setNameDraft] = useState(identity.displayName);
 
-  const [activeTab, setActiveTab] = useState<LobbyTab>(() => (searchParams.get("room") ? "friends" : "computer"));
+  const [activeTab, setActiveTab] = useState<LobbyTab>(() => resolveInitialTab(searchParams));
   const [difficulty, setDifficulty] = useState<Exclude<ComputerDifficulty, "normal">>("medium");
   const [targetScore, setTargetScore] = useState(TARGET_SCORE_OPTIONS[0]);
   const [muted, setMuted] = useState<boolean>(isSparMuted);
+  const [pushEnabled, setPushEnabled] = useState<boolean>(() => {
+    if (typeof window === "undefined" || !("Notification" in window)) return false;
+    return Notification.permission === "granted";
+  });
 
   // Local vs Computer state
   const [localGameState, setLocalGameState] = useState<SparGameState | null>(null);
@@ -254,13 +292,16 @@ export default function SparGamePage() {
   const [turnSecondsLeft, setTurnSecondsLeft] = useState(TURN_DURATION_SECONDS);
   const dealTimersRef = useRef<number[]>([]);
 
-  // Multiplayer (Friends & Online) state
+  // Multiplayer (Friends, Online, Tournaments) & Spectating state
   const [activeRoom, setActiveRoom] = useState<SparRoomRow | null>(null);
+  const [isSpectatingRoom, setIsSpectatingRoom] = useState(false);
+  const [spectatorCount, setSpectatorCount] = useState(0);
   const [roomBusy, setRoomBusy] = useState(false);
   const [joinCode, setJoinCode] = useState(() => (searchParams.get("room") || "").toUpperCase());
   const [copiedCode, setCopiedCode] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
-  const [onlinePlayersCount, setOnlinePlayersCount] = useState(1);
+  const [onlineKeys, setOnlineKeys] = useState<Set<string>>(() => new Set([identity.playerKey]));
+  const [pendingInvitations, setPendingInvitations] = useState<SparInvitationRow[]>([]);
 
   // Leaderboard state
   const [leaderboard, setLeaderboard] = useState<SparLeaderboardEntry[]>([]);
@@ -278,21 +319,31 @@ export default function SparGamePage() {
 
   useEffect(() => clearDealTimers, [clearDealTimers]);
 
+  // Deep-link ?watch=CODE auto-spectate
+  useEffect(() => {
+    const watchCode = searchParams.get("watch");
+    if (!watchCode || activeRoom) return;
+    void fetchRoomByCode(watchCode).then((room) => {
+      if (room) {
+        setLocalGameState(null);
+        setIsSpectatingRoom(true);
+        setDealStage("active");
+        setActiveRoom(room);
+      }
+    });
+  }, [activeRoom, searchParams]);
+
   // Run the 3+2 card deal sequence with crisp deal sounds
   const runThreePlusTwoDeal = useCallback(() => {
     clearDealTimers();
     setDealStage("dealing");
     setDealtCardsCount(0);
 
-    // Batch 1: 3 cards each
     playDealCardSound(0.02);
     playDealCardSound(0.11);
     playDealCardSound(0.2);
-    const t1 = window.setTimeout(() => {
-      setDealtCardsCount(3);
-    }, 60);
+    const t1 = window.setTimeout(() => setDealtCardsCount(3), 60);
 
-    // Batch 2: 2 cards each
     const t2 = window.setTimeout(() => {
       playDealCardSound(0.02);
       playDealCardSound(0.11);
@@ -307,32 +358,26 @@ export default function SparGamePage() {
     dealTimersRef.current = [t1, t2, t3];
   }, [clearDealTimers]);
 
-  // Start a hand's shuffle/deal flow: interactive if human is dealer in vs-CPU, automatic if Computer deals
   const beginHandPresentation = useCallback(
     (state: SparGameState, isLocalCpu: boolean) => {
       clearDealTimers();
       setHasShuffled(false);
 
       if (!isLocalCpu) {
-        // Multiplayer: jump straight into smooth 3+2 deal animation so both players start together
         runThreePlusTwoDeal();
         return;
       }
 
       if (state.dealer === "human") {
-        // Human is the dealer -> show interactive Shuffle & Deal buttons on the deck!
         setDealtCardsCount(0);
         setDealStage("readyToDeal");
         return;
       }
 
-      // Computer is the dealer -> auto-shuffle with riffle sound, then auto-deal 3+2!
       setDealtCardsCount(0);
       setDealStage("shuffling");
       playShuffleSound();
-      const t = window.setTimeout(() => {
-        runThreePlusTwoDeal();
-      }, 920);
+      const t = window.setTimeout(() => runThreePlusTwoDeal(), 920);
       dealTimersRef.current = [t];
     },
     [clearDealTimers, runThreePlusTwoDeal],
@@ -343,7 +388,6 @@ export default function SparGamePage() {
     clearDealTimers();
     setDealStage("shuffling");
     playShuffleSound();
-    // Re-shuffle the dealt hands underneath so clicking Shuffle genuinely reshuffles!
     if (localGameState) {
       const reshuffled = createNewMatch(localGameState.targetScore, localGameState.handLeader);
       setLocalGameState({
@@ -365,7 +409,27 @@ export default function SparGamePage() {
     setSparMuted(next);
   };
 
-  // Sync playerName when auth profile loads
+  const handleEnablePush = async () => {
+    if (!user?.id) {
+      toast({
+        title: "Sign in for Push Alerts",
+        description: "Sign in to your OneGig account to receive instant tournament & challenge alerts.",
+      });
+      return;
+    }
+    const ok = await subscribeToPushNotifications(user.id);
+    if (ok) {
+      setPushEnabled(true);
+      toast({ title: "Push Alerts Enabled! 🔔", description: "You'll be notified for invites & new tournaments." });
+    } else {
+      toast({
+        title: "Notifications blocked",
+        description: "Enable notifications in your browser settings to receive alerts.",
+        variant: "destructive",
+      });
+    }
+  };
+
   useEffect(() => {
     setPlayerName(identity.displayName);
     setNameDraft(identity.displayName);
@@ -388,11 +452,21 @@ export default function SparGamePage() {
     }
   }, [identity.playerKey]);
 
+  const refreshInvitations = useCallback(async () => {
+    try {
+      const rows = await fetchMyPendingInvitations(identity.playerKey);
+      setPendingInvitations(rows);
+    } catch {
+      // Non-blocking
+    }
+  }, [identity.playerKey]);
+
   useEffect(() => {
     void refreshLeaderboard();
-  }, [refreshLeaderboard]);
+    void refreshInvitations();
+  }, [refreshInvitations, refreshLeaderboard]);
 
-  // Presence channel for live "Players Online" count
+  // Presence channel for live "Players Online" count + Friend online status dots
   useEffect(() => {
     let channel: ReturnType<typeof supabase.channel> | null = null;
     try {
@@ -402,7 +476,9 @@ export default function SparGamePage() {
       channel
         .on("presence", { event: "sync" }, () => {
           const state = channel?.presenceState() ?? {};
-          setOnlinePlayersCount(Math.max(1, Object.keys(state).length));
+          const keys = new Set(Object.keys(state));
+          keys.add(identity.playerKey);
+          setOnlineKeys(keys);
         })
         .subscribe(async (status) => {
           if (status === "SUBSCRIBED") {
@@ -410,18 +486,98 @@ export default function SparGamePage() {
           }
         });
     } catch {
-      // Ignore if WebSocket is blocked in restricted WebViews.
+      // Ignore if WebSocket is blocked
     }
     return () => {
       try {
         if (channel) supabase.removeChannel(channel);
       } catch {
-        // Ignore cleanup errors.
+        // Ignore cleanup errors
       }
     };
   }, [identity.playerKey, playerName]);
 
-  // Clear brief trick feedback banner (cards remain stacked on the felt!)
+  // Realtime incoming invitations listener
+  useEffect(() => {
+    let channel: ReturnType<typeof supabase.channel> | null = null;
+    try {
+      channel = supabase
+        .channel(`spar-invites-${identity.playerKey}`)
+        .on(
+          "postgres_changes",
+          {
+            event: "INSERT",
+            schema: "public",
+            table: "spar_invitations",
+            filter: `invitee_key=eq.${identity.playerKey}`,
+          },
+          (payload) => {
+            const inv = payload?.new as SparInvitationRow | undefined;
+            if (inv?.id) {
+              setPendingInvitations((prev) => [inv, ...prev.filter((p) => p.id !== inv.id)]);
+              toast({
+                title: `🃏 ${inv.inviter_name} challenged you to Spar!`,
+                description: inv.room_code ? `Room ${inv.room_code} is waiting. Open Friends tab to join.` : "Open Friends tab to respond.",
+              });
+            }
+          },
+        )
+        .subscribe();
+    } catch {
+      // Ignore if realtime blocked
+    }
+    return () => {
+      try {
+        if (channel) supabase.removeChannel(channel);
+      } catch {
+        // Ignore cleanup
+      }
+    };
+  }, [identity.playerKey, toast]);
+
+  // Room spectators presence counter
+  useEffect(() => {
+    if (!activeRoom?.id) {
+      setSpectatorCount(0);
+      return;
+    }
+    const roomId = activeRoom.id;
+    let channel: ReturnType<typeof supabase.channel> | null = null;
+    try {
+      channel = supabase.channel(`spar-room-viewers-${roomId}`, {
+        config: { presence: { key: identity.playerKey } },
+      });
+      channel
+        .on("presence", { event: "sync" }, () => {
+          const state = channel?.presenceState() ?? {};
+          let viewers = 0;
+          Object.values(state).forEach((entries: any) => {
+            if (Array.isArray(entries) && entries.some((e) => e?.role === "spectator")) viewers++;
+          });
+          setSpectatorCount(viewers);
+        })
+        .subscribe(async (status) => {
+          if (status === "SUBSCRIBED") {
+            await channel
+              ?.track({
+                name: playerName,
+                role: isSpectatingRoom ? "spectator" : "player",
+              })
+              .catch(() => {});
+          }
+        });
+    } catch {
+      // Ignore presence failure
+    }
+    return () => {
+      try {
+        if (channel) supabase.removeChannel(channel);
+      } catch {
+        // Ignore cleanup
+      }
+    };
+  }, [activeRoom?.id, identity.playerKey, isSpectatingRoom, playerName]);
+
   useEffect(() => {
     if (!trickFeedback) return;
     const timer = window.setTimeout(() => setTrickFeedback(null), TRICK_FEEDBACK_MS);
@@ -509,18 +665,19 @@ export default function SparGamePage() {
     return () => window.clearTimeout(timer);
   }, [dealStage, difficulty, localGameState, playLocalCard, trickFeedback]);
 
-  // ── Multiplayer room realtime sync + polling fallback ──
+  // ── Multiplayer & Spectator realtime sync ──
   const roomRole: RoomRole | null = useMemo(() => {
-    if (!activeRoom) return null;
+    if (!activeRoom || isSpectatingRoom) return null;
     if (activeRoom.host_key === identity.playerKey) return "host";
     if (activeRoom.guest_key === identity.playerKey) return "guest";
     return null;
-  }, [activeRoom, identity.playerKey]);
+  }, [activeRoom, identity.playerKey, isSpectatingRoom]);
 
   const applyIncomingRoomUpdate = useCallback(
     (incoming: SparRoomRow) => {
       setActiveRoom((prev) => {
-        const role: RoomRole = incoming.host_key === identity.playerKey ? "host" : "guest";
+        const effectiveRole: RoomRole =
+          !isSpectatingRoom && incoming.guest_key === identity.playerKey ? "guest" : "host";
         const newTricks = incoming.game_state?.completedTricks?.length ?? 0;
         const justStartedPlaying = prev?.status === "waiting" && incoming.status === "playing";
         const handChanged = prev && incoming.game_state?.handNumber !== prev.game_state?.handNumber;
@@ -534,17 +691,14 @@ export default function SparGamePage() {
         } else if (newTricks > prevRoomTrickCountRef.current && incoming.game_state?.lastCompletedTrick) {
           prevRoomTrickCountRef.current = newTricks;
           playCardSlapSound();
-          const mappedState = toPlayerPerspective(incoming.game_state, role);
+          const mappedState = toPlayerPerspective(incoming.game_state, effectiveRole);
           if (mappedState.lastCompletedTrick) {
             setTrickFeedback({
               winner: mappedState.lastCompletedTrick.winner,
               trickNumber: mappedState.lastCompletedTrick.trickNumber,
             });
-            if (mappedState.phase === "playing" && mappedState.lastCompletedTrick.winner === "human") {
-              playTrickWinSound();
-            }
           }
-          if (mappedState.phase !== "playing" && mappedState.lastHandResult) {
+          if (mappedState.phase !== "playing" && mappedState.lastHandResult && !isSpectatingRoom) {
             if (mappedState.lastHandResult.winner === "human") {
               triggerCardHaptic(24);
               if (mappedState.lastHandResult.pointsAwarded >= 2) playBonusWinSound();
@@ -561,7 +715,7 @@ export default function SparGamePage() {
         return incoming;
       });
     },
-    [beginHandPresentation, identity.playerKey],
+    [beginHandPresentation, identity.playerKey, isSpectatingRoom],
   );
 
   useEffect(() => {
@@ -604,17 +758,17 @@ export default function SparGamePage() {
     };
   }, [activeRoom?.id, applyIncomingRoomUpdate]);
 
-  // Record multiplayer match result once when matchOver is reached
   useEffect(() => {
-    if (!activeRoom || !roomRole || activeRoom.status !== "finished") return;
+    if (!activeRoom || !roomRole || isSpectatingRoom || activeRoom.status !== "finished") return;
     const won = activeRoom.winner_key === identity.playerKey;
     void recordMatchToLeaderboard(`room-${activeRoom.id}-${activeRoom.game_state.handNumber}`, won, 1050);
-  }, [activeRoom, identity.playerKey, recordMatchToLeaderboard, roomRole]);
+  }, [activeRoom, identity.playerKey, isSpectatingRoom, recordMatchToLeaderboard, roomRole]);
 
-  // Handle playing a card in a multiplayer room
   const playMultiplayerCard = useCallback(
     async (card: PlayingCard) => {
-      if (!activeRoom || !roomRole || activeRoom.status !== "playing" || dealStage !== "active") return;
+      if (!activeRoom || !roomRole || isSpectatingRoom || activeRoom.status !== "playing" || dealStage !== "active") {
+        return;
+      }
       const canonical = activeRoom.game_state;
       const nextCanonical = applyMultiplayerCardPlay(canonical, roomRole, card);
       if (nextCanonical === canonical) return;
@@ -663,20 +817,21 @@ export default function SparGamePage() {
         toast({ title: "Sync issue", description: err?.message || "Could not send move. Retrying…", variant: "destructive" });
       }
     },
-    [activeRoom, dealStage, identity.playerKey, roomRole, toast],
+    [activeRoom, dealStage, identity.playerKey, isSpectatingRoom, roomRole, toast],
   );
 
-  // Compute active display game state (either local vs computer or multiplayer perspective)
-  const isMultiplayerPlaying = Boolean(activeRoom && roomRole && activeRoom.status !== "waiting");
+  // Active display game state
+  const isMultiplayerTable = Boolean(activeRoom && (roomRole || isSpectatingRoom) && activeRoom.status !== "waiting");
   const activePerspectiveState: SparGameState | null = useMemo(() => {
     if (localGameState) return localGameState;
-    if (activeRoom && roomRole && activeRoom.status !== "waiting") {
-      return toPlayerPerspective(activeRoom.game_state, roomRole);
+    if (activeRoom && activeRoom.status !== "waiting") {
+      if (isSpectatingRoom) return activeRoom.game_state;
+      if (roomRole) return toPlayerPerspective(activeRoom.game_state, roomRole);
     }
     return null;
-  }, [activeRoom, localGameState, roomRole]);
+  }, [activeRoom, isSpectatingRoom, localGameState, roomRole]);
 
-  // 60-second turn countdown timer (resets on every turn/card play; auto-plays legal card at 0s)
+  // 60s countdown timer
   const turnSignature = activePerspectiveState
     ? `${activePerspectiveState.handNumber}-${activePerspectiveState.completedTricks.length}-${activePerspectiveState.cardsOnTable.length}-${activePerspectiveState.currentTurn}`
     : "";
@@ -699,8 +854,7 @@ export default function SparGamePage() {
     const interval = window.setInterval(() => {
       setTurnSecondsLeft((prev) => {
         if (prev <= 1) {
-          // If it's our turn and timer hits 0, auto-play a legal card so the table never stalls
-          if (activePerspectiveState.currentTurn === "human") {
+          if (!isSpectatingRoom && activePerspectiveState.currentTurn === "human") {
             const legal = getLegalCards(activePerspectiveState.hands.human, getLedSuit(activePerspectiveState));
             if (legal.length > 0) {
               const autoCard = legal[0];
@@ -715,10 +869,10 @@ export default function SparGamePage() {
     }, 1000);
 
     return () => window.clearInterval(interval);
-  }, [activePerspectiveState, activeRoom?.status, dealStage, localGameState, playLocalCard, playMultiplayerCard, trickFeedback]);
+  }, [activePerspectiveState, activeRoom?.status, dealStage, isSpectatingRoom, localGameState, playLocalCard, playMultiplayerCard, trickFeedback]);
 
   const handleMultiplayerNextHand = async () => {
-    if (!activeRoom) return;
+    if (!activeRoom || isSpectatingRoom) return;
     const nextCanonical = startMultiplayerNextHand(activeRoom.game_state);
     if (nextCanonical === activeRoom.game_state) return;
     prevRoomTrickCountRef.current = 0;
@@ -734,7 +888,7 @@ export default function SparGamePage() {
   };
 
   const handleMultiplayerRematch = async () => {
-    if (!activeRoom) return;
+    if (!activeRoom || isSpectatingRoom) return;
     const fresh = createInitialMultiplayerState(activeRoom.target_score);
     recordedMatchIdRef.current = null;
     prevRoomTrickCountRef.current = 0;
@@ -753,7 +907,7 @@ export default function SparGamePage() {
     recordedMatchIdRef.current = null;
     setTrickFeedback(null);
     setActiveRoom(null);
-    // Human deals Hand 1 (Shuffle -> Deal); from Hand 2 onward the hand winner becomes dealer.
+    setIsSpectatingRoom(false);
     const fresh = createNewMatch(targetScore, "computer");
     setLocalGameState(fresh);
     beginHandPresentation(fresh, true);
@@ -775,10 +929,43 @@ export default function SparGamePage() {
       const room = await createFriendRoom(identity.playerKey, playerName, targetScore);
       setLocalGameState(null);
       setTrickFeedback(null);
+      setIsSpectatingRoom(false);
       setActiveRoom(room);
       setSearchParams({ room: room.code }, { replace: true });
     } catch (err: any) {
       toast({ title: "Could not create room", description: err?.message || "Please try again.", variant: "destructive" });
+    } finally {
+      setRoomBusy(false);
+    }
+  };
+
+  const handleChallengeFriend = async (friendKey: string, friendName: string, sendSms: boolean) => {
+    setRoomBusy(true);
+    try {
+      recordedMatchIdRef.current = null;
+      prevRoomTrickCountRef.current = 0;
+      const room = await createFriendRoom(identity.playerKey, playerName, targetScore);
+      setLocalGameState(null);
+      setTrickFeedback(null);
+      setIsSpectatingRoom(false);
+      setActiveRoom(room);
+      setSearchParams({ room: room.code }, { replace: true });
+
+      const notify = await createAndSendInvitation({
+        inviterKey: identity.playerKey,
+        inviterName: playerName,
+        inviteeKey: friendKey,
+        roomCode: room.code,
+        inviteType: "game_challenge",
+        sendSms,
+      });
+
+      toast({
+        title: `Challenge sent to ${friendName}!`,
+        description: `Room ${room.code} is open.${notify.pushSent ? " Push alert sent." : ""}${notify.smsSent ? " SMS sent." : ""}`,
+      });
+    } catch (err: any) {
+      toast({ title: "Could not send challenge", description: err?.message, variant: "destructive" });
     } finally {
       setRoomBusy(false);
     }
@@ -797,6 +984,7 @@ export default function SparGamePage() {
       const room = await joinRoomByCode(clean, identity.playerKey, playerName);
       setLocalGameState(null);
       setTrickFeedback(null);
+      setIsSpectatingRoom(false);
       setActiveRoom(room);
       if (room.status === "playing") beginHandPresentation(room.game_state, false);
       setSearchParams({ room: room.code }, { replace: true });
@@ -807,6 +995,41 @@ export default function SparGamePage() {
     }
   };
 
+  const handleAcceptInvitationRoom = async (inv: SparInvitationRow) => {
+    try {
+      await respondInvitation(inv.id, identity.playerKey, "accepted");
+      void refreshInvitations();
+    } catch {
+      // Proceed to join
+    }
+    if (inv.room_code) {
+      await handleJoinFriendRoom(inv.room_code);
+    }
+  };
+
+  const handleWatchRoom = (room: SparRoomRow) => {
+    clearDealTimers();
+    setLocalGameState(null);
+    setTrickFeedback(null);
+    const amParticipant = room.host_key === identity.playerKey || room.guest_key === identity.playerKey;
+    setIsSpectatingRoom(!amParticipant);
+    setDealStage("active");
+    prevRoomTrickCountRef.current = room.game_state?.completedTricks?.length ?? 0;
+    setActiveRoom(room);
+    setSearchParams({ watch: room.code }, { replace: true });
+  };
+
+  const handleJoinTournamentMatch = (room: SparRoomRow) => {
+    clearDealTimers();
+    setLocalGameState(null);
+    setTrickFeedback(null);
+    setIsSpectatingRoom(false);
+    prevRoomTrickCountRef.current = room.game_state?.completedTricks?.length ?? 0;
+    setActiveRoom(room);
+    setDealStage("active");
+    setSearchParams({ room: room.code }, { replace: true });
+  };
+
   const handleFindOnlineMatch = async () => {
     setRoomBusy(true);
     try {
@@ -815,6 +1038,7 @@ export default function SparGamePage() {
       const room = await findOrCreateOnlineRoom(identity.playerKey, playerName, targetScore);
       setLocalGameState(null);
       setTrickFeedback(null);
+      setIsSpectatingRoom(false);
       setActiveRoom(room);
       if (room.status === "playing") beginHandPresentation(room.game_state, false);
     } catch (err: any) {
@@ -826,15 +1050,15 @@ export default function SparGamePage() {
 
   const handleLeaveActiveMatch = async () => {
     const roomToLeave = activeRoom;
+    const wasSpectating = isSpectatingRoom;
     clearDealTimers();
     setDealStage("active");
     setTrickFeedback(null);
     setLocalGameState(null);
     setActiveRoom(null);
-    if (searchParams.get("room")) {
-      setSearchParams({}, { replace: true });
-    }
-    if (roomToLeave && (roomToLeave.status === "waiting" || roomToLeave.status === "playing")) {
+    setIsSpectatingRoom(false);
+    setSearchParams({}, { replace: true });
+    if (roomToLeave && !wasSpectating && (roomToLeave.status === "waiting" || roomToLeave.status === "playing")) {
       try {
         await leaveSparRoom(roomToLeave.id, identity.playerKey);
       } catch {
@@ -858,18 +1082,31 @@ export default function SparGamePage() {
     }
   };
 
+  const bottomPlayerLabel = useMemo(() => {
+    if (localGameState) return playerName;
+    if (activeRoom) {
+      if (isSpectatingRoom) return activeRoom.host_name || "Player 1";
+      return playerName;
+    }
+    return playerName;
+  }, [activeRoom, isSpectatingRoom, localGameState, playerName]);
+
   const opponentLabel = useMemo(() => {
     if (localGameState) return "Computer";
-    if (activeRoom && roomRole) {
-      return roomRole === "host" ? activeRoom.guest_name || "Opponent" : activeRoom.host_name || "Opponent";
+    if (activeRoom) {
+      if (isSpectatingRoom) return activeRoom.guest_name || "Player 2";
+      if (roomRole) {
+        return roomRole === "host" ? activeRoom.guest_name || "Opponent" : activeRoom.host_name || "Opponent";
+      }
     }
     return "Computer";
-  }, [activeRoom, localGameState, roomRole]);
+  }, [activeRoom, isSpectatingRoom, localGameState, roomRole]);
 
   const handResult = activePerspectiveState?.lastHandResult ?? null;
   const isShowingHandResult = Boolean(activePerspectiveState && activePerspectiveState.phase !== "playing" && !trickFeedback);
   const myTier = getRatingTier(myStats?.rating ?? 1000);
-  const inviteUrl = activeRoom ? `${window.location.origin}/play?room=${activeRoom.code}` : "";
+  const inviteUrl = activeRoom && typeof window !== "undefined" ? buildSparInviteUrl(window.location.origin, { roomCode: activeRoom.code }) : "";
+  const watchUrl = activeRoom && typeof window !== "undefined" ? buildSparInviteUrl(window.location.origin, { watchCode: activeRoom.code }) : "";
 
   const previewCards: PlayingCard[] = [
     { id: "6-diamonds", suit: "diamonds", rank: 6 },
@@ -882,23 +1119,35 @@ export default function SparGamePage() {
     <PublicLayout
       active="play"
       title="Play Spar"
-      subtitle="Ghana's classic trick-taking card game — play vs Computer, challenge friends, or climb the leaderboard."
+      subtitle="Ghana's classic trick-taking card game — play vs Computer, challenge friends, join tournaments, or watch live."
       topActions={
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <span className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 text-xs font-bold text-emerald-600 dark:text-emerald-400">
             <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
-            {onlinePlayersCount} Online
+            {onlineKeys.size} Online
           </span>
+          {user && !pushEnabled && (
+            <Button type="button" variant="outline" size="sm" onClick={() => void handleEnablePush()} className="h-9 gap-1.5 rounded-xl text-xs font-semibold">
+              <Bell className="h-3.5 w-3.5 text-amber-500" /> Alerts
+            </Button>
+          )}
+          {user && pushEnabled && (
+            <span className="hidden h-9 items-center gap-1 rounded-xl border border-border bg-card px-2.5 text-[11px] font-semibold text-muted-foreground sm:inline-flex">
+              <BellRing className="h-3.5 w-3.5 text-emerald-500" /> Alerts On
+            </span>
+          )}
           <HowToPlayDialog />
         </div>
       }
     >
-      {/* ── Waiting Room Screen (Friends or Online Matchmaking) ── */}
+      {/* ── Waiting Room Screen (Friends, Online Matchmaking, or Pre-Match Spectator) ── */}
       {activeRoom && activeRoom.status === "waiting" ? (
-        <div className="mx-auto w-full max-w-xl">
+        <div className="mx-auto grid w-full max-w-4xl gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
           <section className="space-y-5 rounded-2xl border border-border bg-card p-5 text-center shadow-soft sm:p-7">
             <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/10 text-primary">
-              {activeRoom.mode === "friends" ? (
+              {isSpectatingRoom ? (
+                <Eye className="h-7 w-7 text-sky-500" />
+              ) : activeRoom.mode === "friends" ? (
                 <Users className="h-7 w-7" />
               ) : (
                 <Loader2 className="h-7 w-7 animate-spin" />
@@ -907,19 +1156,30 @@ export default function SparGamePage() {
 
             <div>
               <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-                {activeRoom.mode === "friends" ? "Private Friend Room" : "Online Matchmaking"} · First to {activeRoom.target_score} pts
+                {isSpectatingRoom
+                  ? `Watching Live · Room ${activeRoom.code}`
+                  : activeRoom.mode === "friends"
+                    ? "Private Friend Room"
+                    : "Online Matchmaking"}{" "}
+                · First to {activeRoom.target_score} pts
               </p>
               <h2 className="mt-1 text-xl font-black text-foreground sm:text-2xl">
-                {activeRoom.mode === "friends" ? "Share this code with your friend" : "Searching for an opponent…"}
+                {isSpectatingRoom
+                  ? `Waiting for ${activeRoom.host_name}'s opponent…`
+                  : activeRoom.mode === "friends"
+                    ? "Share this code with your friend"
+                    : "Searching for an opponent…"}
               </h2>
               <p className="mt-1.5 text-xs text-muted-foreground sm:text-sm">
-                {activeRoom.mode === "friends"
-                  ? "The game starts automatically the moment they join."
-                  : "Stay on this page—you'll be seated automatically as soon as another player matches."}
+                {isSpectatingRoom
+                  ? "The live table opens automatically the moment both players are seated. Drop a comment or voice note while you wait!"
+                  : activeRoom.mode === "friends"
+                    ? "The game starts automatically the moment they join."
+                    : "Stay on this page—you'll be seated automatically as soon as another player matches."}
               </p>
             </div>
 
-            {activeRoom.mode === "friends" && (
+            {!isSpectatingRoom && activeRoom.mode === "friends" && (
               <div className="space-y-3">
                 <div className="mx-auto flex max-w-xs items-center justify-between gap-2 rounded-2xl border-2 border-dashed border-primary/40 bg-secondary/40 px-4 py-3">
                   <span className="font-mono text-2xl font-black tracking-[0.22em] text-foreground">
@@ -971,73 +1231,146 @@ export default function SparGamePage() {
             )}
 
             <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
-              {activeRoom.mode === "online" && (
+              {!isSpectatingRoom && activeRoom.mode === "online" && (
                 <Button type="button" variant="outline" size="sm" onClick={startComputerMatch} className="rounded-xl text-xs font-semibold">
                   <Bot className="mr-1.5 h-3.5 w-3.5" /> Play vs Computer instead
                 </Button>
               )}
               <Button type="button" variant="ghost" size="sm" onClick={handleLeaveActiveMatch} className="rounded-xl text-xs text-muted-foreground">
-                Cancel
+                {isSpectatingRoom ? "Back to Lobby" : "Cancel"}
               </Button>
             </div>
           </section>
+
+          <SparTableChat
+            roomId={activeRoom.id}
+            senderKey={identity.playerKey}
+            senderName={playerName}
+          />
         </div>
       ) : activePerspectiveState ? (
-        /* ── Active Match Table (vs Computer or Live Multiplayer) ── */
-        <div className="mx-auto w-full max-w-2xl space-y-3">
-          {activeRoom && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card px-3.5 py-2 text-xs shadow-soft">
-              <span className="flex items-center gap-2 font-semibold text-foreground">
-                <span className="h-2 w-2 rounded-full bg-emerald-500" />
-                {activeRoom.mode === "friends" ? `Room ${activeRoom.code}` : "Live Online Match"} · Playing vs {opponentLabel}
-              </span>
-              {activeRoom.status === "abandoned" && (
-                <span className="rounded-full bg-rose-500/15 px-2.5 py-0.5 font-bold text-rose-500">
-                  Opponent left the table
-                </span>
-              )}
-            </div>
+        /* ── Active Match Table (vs Computer, Live Multiplayer, or Spectating + Voice Chat) ── */
+        <div
+          className={cn(
+            "mx-auto grid w-full min-w-0 gap-4",
+            activeRoom ? "max-w-5xl xl:grid-cols-[minmax(0,1fr)_340px]" : "max-w-2xl",
           )}
+        >
+          <div className="min-w-0 space-y-3">
+            {activeRoom && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card px-3.5 py-2 text-xs shadow-soft">
+                <span className="flex items-center gap-2 font-semibold text-foreground">
+                  <span className={cn("h-2 w-2 rounded-full", isSpectatingRoom ? "bg-sky-500 animate-pulse" : "bg-emerald-500")} />
+                  {isSpectatingRoom
+                    ? `Watching Live · ${bottomPlayerLabel} vs ${opponentLabel}`
+                    : activeRoom.mode === "friends"
+                      ? `Room ${activeRoom.code} · vs ${opponentLabel}`
+                      : `Live Match · vs ${opponentLabel}`}
+                </span>
+                <div className="flex items-center gap-2">
+                  {activeRoom.status === "abandoned" && (
+                    <span className="rounded-full bg-rose-500/15 px-2.5 py-0.5 font-bold text-rose-500">
+                      Opponent left
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void safeCopyToClipboard(watchUrl);
+                      toast({ title: "Spectator link copied!", description: "Share it so friends can watch & comment live." });
+                    }}
+                    className="inline-flex items-center gap-1 rounded-lg border border-border bg-background px-2 py-1 text-[11px] font-semibold text-muted-foreground hover:text-foreground"
+                  >
+                    <Eye className="h-3 w-3" /> Share Watch Link
+                  </button>
+                </div>
+              </div>
+            )}
 
-          <SparTable
-            gameState={activePerspectiveState}
-            trickFeedback={trickFeedback}
-            statusMessage={buildStatusMessage(activePerspectiveState, trickFeedback, opponentLabel)}
-            onHumanPlay={(card) => {
-              if (localGameState) playLocalCard("human", card);
-              else void playMultiplayerCard(card);
-            }}
-            isHumanInputBlocked={Boolean(trickFeedback) || activeRoom?.status === "abandoned"}
-            playerName={playerName}
-            opponentName={opponentLabel}
-            isOpponentBot={Boolean(localGameState)}
-            dealStage={dealStage}
-            dealtCardsCount={dealtCardsCount}
-            hasShuffled={hasShuffled}
-            canInteractiveDeal={Boolean(localGameState && activePerspectiveState.dealer === "human")}
-            onShuffle={handleInteractiveShuffle}
-            onDeal={runThreePlusTwoDeal}
-            turnSecondsLeft={turnSecondsLeft}
-            isMuted={muted}
-            onToggleMute={handleToggleMute}
-            sessionWins={{ human: matchRecord.wins, opponent: matchRecord.losses }}
-            handOverlayResult={isShowingHandResult && activePerspectiveState.phase === "handOver" ? handResult : null}
-            onNextHand={() => {
-              if (localGameState) handleNextLocalHand();
-              else void handleMultiplayerNextHand();
-            }}
-          />
+            <SparTable
+              gameState={activePerspectiveState}
+              trickFeedback={trickFeedback}
+              statusMessage={buildStatusMessage(
+                activePerspectiveState,
+                trickFeedback,
+                opponentLabel,
+                bottomPlayerLabel,
+                isSpectatingRoom,
+              )}
+              onHumanPlay={(card) => {
+                if (localGameState) playLocalCard("human", card);
+                else void playMultiplayerCard(card);
+              }}
+              isHumanInputBlocked={isSpectatingRoom || Boolean(trickFeedback) || activeRoom?.status === "abandoned"}
+              playerName={bottomPlayerLabel}
+              opponentName={opponentLabel}
+              isOpponentBot={Boolean(localGameState)}
+              dealStage={dealStage}
+              dealtCardsCount={dealtCardsCount}
+              hasShuffled={hasShuffled}
+              canInteractiveDeal={Boolean(localGameState && activePerspectiveState.dealer === "human")}
+              onShuffle={handleInteractiveShuffle}
+              onDeal={runThreePlusTwoDeal}
+              turnSecondsLeft={turnSecondsLeft}
+              isMuted={muted}
+              onToggleMute={handleToggleMute}
+              sessionWins={{ human: matchRecord.wins, opponent: matchRecord.losses }}
+              handOverlayResult={
+                !isSpectatingRoom && isShowingHandResult && activePerspectiveState.phase === "handOver" ? handResult : null
+              }
+              onNextHand={
+                !isSpectatingRoom
+                  ? () => {
+                      if (localGameState) handleNextLocalHand();
+                      else void handleMultiplayerNextHand();
+                    }
+                  : undefined
+              }
+              isSpectator={isSpectatingRoom}
+              spectatorCount={spectatorCount}
+            />
 
-          <div className="flex justify-center">
-            <Button variant="ghost" size="sm" onClick={handleLeaveActiveMatch} className="gap-1.5 text-muted-foreground">
-              <RotateCcw className="h-4 w-4" /> {isMultiplayerPlaying ? "Leave match" : "Back to lobby"}
-            </Button>
+            <div className="flex justify-center">
+              <Button variant="ghost" size="sm" onClick={handleLeaveActiveMatch} className="gap-1.5 text-muted-foreground">
+                <RotateCcw className="h-4 w-4" />
+                {isSpectatingRoom ? "Stop watching" : isMultiplayerTable ? "Leave match" : "Back to lobby"}
+              </Button>
+            </div>
           </div>
+
+          {/* Live Comments, Reactions & Push-to-Talk Voice Notes for Multiplayer & Spectators */}
+          {activeRoom && (
+            <aside className="min-w-0 xl:sticky xl:top-5">
+              <SparTableChat roomId={activeRoom.id} senderKey={identity.playerKey} senderName={playerName} />
+            </aside>
+          )}
         </div>
       ) : (
-        /* ── Spar Lobby (vs Computer, Friends, Online, Leaderboard) ── */
+        /* ── Spar Lobby ── */
         <div className="grid w-full min-w-0 grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_320px] xl:gap-5">
           <div className="min-w-0 space-y-4">
+            {/* Global Incoming Challenge Alert Strip */}
+            {pendingInvitations.length > 0 && activeTab !== "friends" && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs">
+                <span className="font-bold text-foreground">
+                  🃏 {pendingInvitations[0].inviter_name} challenged you to Spar!
+                </span>
+                <div className="flex gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => void handleAcceptInvitationRoom(pendingInvitations[0])}
+                    className="h-8 rounded-lg bg-emerald-500 px-3 text-xs font-bold text-slate-950 hover:bg-emerald-400"
+                  >
+                    Accept & Play
+                  </Button>
+                  <Button type="button" size="sm" variant="outline" onClick={() => setActiveTab("friends")} className="h-8 rounded-lg text-xs">
+                    View All ({pendingInvitations.length})
+                  </Button>
+                </div>
+              </div>
+            )}
+
             {/* Player Identity & Rating Strip */}
             <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card px-4 py-3 shadow-soft">
               {editingName ? (
@@ -1087,24 +1420,26 @@ export default function SparGamePage() {
 
               <div className="flex items-center gap-1.5 text-[11px] font-semibold text-muted-foreground">
                 <Trophy className="h-3.5 w-3.5 text-amber-500" />
-                <span>Ranked matches update the live board</span>
+                <span>Win cash & data prizes in Tournaments</span>
               </div>
             </section>
 
-            {/* Mode Switcher Tabs */}
-            <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-border bg-card p-1.5 shadow-soft sm:grid-cols-4">
+            {/* 6 Mode Switcher Tabs */}
+            <div className="grid grid-cols-3 gap-1.5 rounded-2xl border border-border bg-card p-1.5 shadow-soft sm:grid-cols-6">
               {[
-                { id: "computer" as const, label: "vs Computer", icon: Bot },
-                { id: "friends" as const, label: "With Friends", icon: Users },
-                { id: "online" as const, label: "Play Online", icon: Globe },
-                { id: "leaderboard" as const, label: "Leaderboard", icon: Trophy },
-              ].map(({ id, label, icon: Icon }) => (
+                { id: "computer" as const, label: "vs CPU", icon: Bot },
+                { id: "friends" as const, label: "Friends", icon: Users, badge: pendingInvitations.length },
+                { id: "online" as const, label: "Online", icon: Globe },
+                { id: "tournaments" as const, label: "Tourneys", icon: Trophy },
+                { id: "watch" as const, label: "Watch", icon: Eye },
+                { id: "leaderboard" as const, label: "Ranks", icon: Flame },
+              ].map(({ id, label, icon: Icon, badge }) => (
                 <button
                   key={id}
                   type="button"
                   onClick={() => setActiveTab(id)}
                   className={cn(
-                    "flex items-center justify-center gap-1.5 rounded-xl px-2.5 py-2.5 text-xs font-bold transition-all",
+                    "relative flex items-center justify-center gap-1 rounded-xl px-2 py-2.5 text-[11px] font-bold transition-all sm:text-xs",
                     activeTab === id
                       ? "bg-primary text-primary-foreground shadow-soft"
                       : "text-muted-foreground hover:bg-secondary hover:text-foreground",
@@ -1112,6 +1447,11 @@ export default function SparGamePage() {
                 >
                   <Icon className="h-3.5 w-3.5 shrink-0" />
                   <span className="truncate">{label}</span>
+                  {badge ? (
+                    <span className="ml-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-extrabold text-white">
+                      {badge}
+                    </span>
+                  ) : null}
                 </button>
               ))}
             </div>
@@ -1143,7 +1483,6 @@ export default function SparGamePage() {
                   </div>
                 </div>
 
-                {/* 3 Difficulty Cards (Easy / Medium / Hard) */}
                 <div className="space-y-2">
                   <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Select Difficulty</p>
                   <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
@@ -1192,61 +1531,25 @@ export default function SparGamePage() {
               </section>
             )}
 
-            {/* Tab 2: Play with Friends */}
+            {/* Tab 2: Friends & Invitations */}
             {activeTab === "friends" && (
-              <section className="space-y-5 rounded-2xl border border-border bg-card p-5 shadow-soft md:p-6">
-                <div>
-                  <h2 className="text-lg font-black text-foreground sm:text-xl">Play with Friends</h2>
-                  <p className="mt-1 text-xs text-muted-foreground sm:text-sm">
-                    Create a private table and send the 6-character code or WhatsApp link, or join a friend's room below.
-                  </p>
-                </div>
-
-                <div className="space-y-3 rounded-2xl border border-border bg-secondary/30 p-4">
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Create a private room</p>
-                  <div className="flex gap-2">
-                    {TARGET_SCORE_OPTIONS.map((opt) => (
-                      <OptionButton key={opt} isSelected={targetScore === opt} onSelect={() => setTargetScore(opt)}>
-                        First to {opt} pts
-                      </OptionButton>
-                    ))}
-                  </div>
-                  <Button
-                    type="button"
-                    disabled={roomBusy}
-                    onClick={handleCreateFriendRoom}
-                    className="h-11 w-full rounded-xl text-sm font-bold"
-                  >
-                    {roomBusy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Users className="mr-2 h-4 w-4" />}
-                    Create Friend Room
-                  </Button>
-                </div>
-
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    void handleJoinFriendRoom();
-                  }}
-                  className="space-y-2.5 rounded-2xl border border-border bg-background p-4"
-                >
-                  <label htmlFor="spar-room-code" className="block text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-                    Join with a room code
-                  </label>
-                  <div className="flex gap-2">
-                    <Input
-                      id="spar-room-code"
-                      value={joinCode}
-                      onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
-                      placeholder="e.g. K7M4P2"
-                      maxLength={8}
-                      className="h-11 rounded-xl font-mono text-base font-bold uppercase tracking-widest"
-                    />
-                    <Button type="submit" disabled={roomBusy || joinCode.trim().length < 4} className="h-11 rounded-xl px-5 font-bold">
-                      {roomBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : "Join"}
-                    </Button>
-                  </div>
-                </form>
-              </section>
+              <SparFriendsPanel
+                playerKey={identity.playerKey}
+                playerName={playerName}
+                isSignedIn={Boolean(user)}
+                onlineKeys={onlineKeys}
+                targetScore={targetScore}
+                onTargetScoreChange={setTargetScore}
+                pendingInvitations={pendingInvitations}
+                onRefreshInvitations={() => void refreshInvitations()}
+                onAcceptInvitationRoom={(inv) => void handleAcceptInvitationRoom(inv)}
+                onCreatePrivateRoom={() => void handleCreateFriendRoom()}
+                onJoinPrivateRoom={(c) => void handleJoinFriendRoom(c)}
+                onChallengeFriend={handleChallengeFriend}
+                joinCode={joinCode}
+                onJoinCodeChange={setJoinCode}
+                roomBusy={roomBusy}
+              />
             )}
 
             {/* Tab 3: Play Online */}
@@ -1256,12 +1559,12 @@ export default function SparGamePage() {
                   <div>
                     <h2 className="text-lg font-black text-foreground sm:text-xl">Play Online</h2>
                     <p className="mt-1 text-xs text-muted-foreground sm:text-sm">
-                      Get matched instantly with another online Spar player and compete for ELO rating points.
+                      Get matched instantly with another online Spar player, chat with voice notes, and earn ELO rating points.
                     </p>
                   </div>
                   <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-emerald-500/15 px-3 py-1 text-xs font-bold text-emerald-600 dark:text-emerald-400">
                     <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
-                    {onlinePlayersCount} Online
+                    {onlineKeys.size} Online
                   </span>
                 </div>
 
@@ -1289,7 +1592,21 @@ export default function SparGamePage() {
               </section>
             )}
 
-            {/* Tab 4: Full Leaderboard */}
+            {/* Tab 4: Tournaments */}
+            {activeTab === "tournaments" && (
+              <SparTournamentsPanel
+                playerKey={identity.playerKey}
+                playerName={playerName}
+                defaultPhone={profile?.phone}
+                onJoinMatchRoom={handleJoinTournamentMatch}
+                onWatchRoom={handleWatchRoom}
+              />
+            )}
+
+            {/* Tab 5: Watch Live Games */}
+            {activeTab === "watch" && <SparWatchLivePanel onWatchRoom={handleWatchRoom} />}
+
+            {/* Tab 6: Full Leaderboard */}
             {activeTab === "leaderboard" && (
               <SparLeaderboardCard
                 entries={leaderboard}
@@ -1301,7 +1618,7 @@ export default function SparGamePage() {
             )}
           </div>
 
-          {/* Right Sidebar on Desktop (Top 5 Leaderboard always handy) */}
+          {/* Right Sidebar on Desktop */}
           {activeTab !== "leaderboard" && (
             <aside className="min-w-0 space-y-4 xl:sticky xl:top-5">
               <SparLeaderboardCard
@@ -1319,7 +1636,7 @@ export default function SparGamePage() {
 
       {/* ── Match Over Dialog ── */}
       <Dialog
-        open={Boolean(isShowingHandResult && activePerspectiveState?.phase === "matchOver")}
+        open={Boolean(!isSpectatingRoom && isShowingHandResult && activePerspectiveState?.phase === "matchOver")}
         onOpenChange={(isOpen) => !isOpen && void handleLeaveActiveMatch()}
       >
         <DialogContent>

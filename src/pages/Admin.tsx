@@ -1,7 +1,7 @@
 import { useState } from "react";
 import {
   Activity, BarChart3, Cog, DollarSign, Gift, GitBranch, Globe2,
-  Megaphone, RefreshCw, Settings, ShoppingCart, Terminal, Users, 
+  Megaphone, RefreshCw, Settings, ShoppingCart, Terminal, Trophy, Users, 
   Wallet, Zap
 } from "lucide-react";
 import { DashboardLayout } from "@/components/dashboard/DashboardLayout";
@@ -22,6 +22,7 @@ import { AdminPaymentsTab } from "@/components/admin/tabs/AdminPaymentsTab";
 import { AdminBroadcastTab } from "@/components/admin/tabs/AdminBroadcastTab";
 import { AdminMarketingTab } from "@/components/admin/tabs/AdminMarketingTab";
 import { AdminCouponsTab } from "@/components/admin/tabs/AdminCouponsTab";
+import { AdminTournamentsTab } from "@/components/admin/tabs/AdminTournamentsTab";
 import { AdminAuditLogsTab } from "@/components/admin/tabs/AdminAuditLogsTab";
 import { AdminSettingsTab } from "@/components/admin/tabs/AdminSettingsTab";
 import { PillTabs } from "@/components/shared/PillTabs";
@@ -31,7 +32,7 @@ type Tab =
   | "orders" | "subscriptions" | "pricing" 
   | "agents" | "users" 
   | "integrations" | "withdrawals" | "payments" 
-  | "broadcast" | "marketing" | "coupons" 
+  | "broadcast" | "marketing" | "coupons" | "tournaments"
   | "audit" | "settings";
 
 interface NavHub {
@@ -74,8 +75,9 @@ const NAV_HUBS: NavHub[] = [
     hub: "Growth & Broadcast",
     items: [
       { label: "Broadcast Studio", value: "broadcast", icon: <Megaphone className="h-4 w-4" /> },
-      { label: "Store Campaigns",  value: "marketing", icon: <Zap className="h-4 w-4" /> },
-      { label: "Promo Coupons",    value: "coupons",   icon: <Gift className="h-4 w-4" /> },
+      { label: "Store Campaigns",  value: "marketing",   icon: <Zap className="h-4 w-4" /> },
+      { label: "Promo Coupons",    value: "coupons",     icon: <Gift className="h-4 w-4" /> },
+      { label: "Spar Tournaments", value: "tournaments", icon: <Trophy className="h-4 w-4" /> },
     ],
   },
   {
@@ -154,6 +156,7 @@ export default function AdminPage() {
           {tab === "broadcast"     && <AdminBroadcastTab />}
           {tab === "marketing"     && <AdminMarketingTab />}
           {tab === "coupons"       && <AdminCouponsTab />}
+          {tab === "tournaments"   && <AdminTournamentsTab />}
           {tab === "audit"         && <AdminAuditLogsTab />}
           {tab === "settings"      && <AdminSettingsTab />}
         </div>

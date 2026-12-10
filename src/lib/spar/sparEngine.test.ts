@@ -125,6 +125,27 @@ describe("applyCardPlay", () => {
     expect(afterHand.phase).toBe("matchOver");
     expect(afterHand.matchWinner).toBe("human");
   });
+
+  it("makes the hand winner the next dealer so the opponent leads trick 1 of the next hand", () => {
+    const finalTrickState = createStateWithHands([makeCard(10, "clubs")], [makeCard(8, "clubs")], {
+      targetScore: 10,
+      completedTricks: Array.from({ length: 4 }, (_, trickIndex) => ({
+        trickNumber: trickIndex + 1,
+        leadCard: { player: "human" as const, card: makeCard(8, "diamonds") },
+        followCard: { player: "computer" as const, card: makeCard(9, "diamonds") },
+        winner: "human" as const,
+      })),
+      scores: { human: 0, computer: 0 },
+    });
+    const afterHand = applyCardPlay(applyCardPlay(finalTrickState, "human", makeCard(10, "clubs")), "computer", makeCard(8, "clubs"));
+    expect(afterHand.phase).toBe("handOver");
+    expect(afterHand.lastHandResult?.winner).toBe("human");
+
+    const nextHand = startNextHand(afterHand, createSeededRandomNumberGenerator(99));
+    expect(nextHand.dealer).toBe("human");
+    expect(nextHand.handLeader).toBe("computer");
+    expect(nextHand.currentTurn).toBe("computer");
+  });
 });
 
 describe("full games", () => {

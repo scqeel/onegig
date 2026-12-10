@@ -33,6 +33,7 @@ export interface SparGameState {
   scores: Record<SparPlayer, number>;
   hands: Record<SparPlayer, PlayingCard[]>;
   handNumber: number;
+  dealer: SparPlayer;
   handLeader: SparPlayer;
   currentTurn: SparPlayer;
   cardsOnTable: PlayedCard[];
@@ -116,6 +117,7 @@ export function dealNewHand(
       computer: sortHandForDisplay(shuffledDeck.slice(CARDS_PER_HAND, CARDS_PER_HAND * 2)),
     },
     handNumber: previousState.handNumber + 1,
+    dealer: getOpponent(handLeader),
     handLeader,
     currentTurn: handLeader,
     cardsOnTable: [],
@@ -225,8 +227,12 @@ export function applyCardPlay(gameState: SparGameState, player: SparPlayer, card
   };
 }
 
-/** The winner of the previous hand leads the next one. */
+/**
+ * Official Spar rule: the winner of the previous hand becomes the dealer for
+ * the next hand and therefore plays last on trick 1 — the opponent leads.
+ */
 export function startNextHand(gameState: SparGameState, randomNumberGenerator: RandomNumberGenerator = Math.random): SparGameState {
   if (gameState.phase !== "handOver" || !gameState.lastHandResult) return gameState;
-  return dealNewHand(gameState, gameState.lastHandResult.winner, randomNumberGenerator);
+  const nextLeader = getOpponent(gameState.lastHandResult.winner);
+  return dealNewHand(gameState, nextLeader, randomNumberGenerator);
 }

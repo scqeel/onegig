@@ -1,17 +1,25 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  Award,
   Bell,
   CheckCircle2,
   Coins,
+  Flame,
   Gift,
   Loader2,
+  Lock,
+  Medal,
   Megaphone,
+  Pencil,
   Play,
   Plus,
   RefreshCw,
+  Save,
   Send,
   Smartphone,
+  Swords,
+  Trash2,
   Trophy,
   Users,
   XCircle,
@@ -25,31 +33,51 @@ import { useToast } from "@/hooks/use-toast";
 import { formatGHS } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import {
+  adminUpdatePlayerWins,
   awardTournamentPrize,
   cancelSparTournament,
+  createSparLevel,
   createSparTournament,
+  DEFAULT_SPAR_LEVELS,
+  deleteSparLevel,
   fetchAllAdminTournaments,
+  fetchAllSparPlayersRanked,
+  fetchSparLevels,
   fetchTournamentEntries,
   fetchTournamentRooms,
+  getEventRequiredWins,
+  getLevelColorClasses,
   notifyTournamentLaunched,
   pairBracketRound,
+  resolvePlayerLevel,
   startTournamentRound,
+  updateSparLevel,
+  updateSparTournament,
+  type LevelBadgeColor,
+  type SparEventType,
+  type SparLevelRow,
   type SparTournamentEntryRow,
   type SparTournamentRow,
   type TournamentPrizeType,
 } from "@/lib/spar/sparSocial";
-import type { SparRoomRow } from "@/lib/spar/sparMultiplayer";
+import type { SparLeaderboardEntry, SparRoomRow } from "@/lib/spar/sparMultiplayer";
 
 const MAX_PLAYERS_OPTIONS = [4, 8, 16, 32];
+const LEVEL_COLORS: LevelBadgeColor[] = ["slate", "emerald", "sky", "violet", "amber", "rose"];
 
 export function AdminTournamentsTab() {
   const { user } = useAuth();
   const { toast } = useToast();
   const qc = useQueryClient();
 
+  const [subTab, setSubTab] = useState<"events" | "levels" | "rankings">("events");
+
   // Create form state
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
+  const [eventType, setEventType] = useState<SparEventType>("tournament");
+  const [minLevelId, setMinLevelId] = useState<string>("");
+  const [minWinsInput, setMinWinsInput] = useState("0");
   const [prizeType, setPrizeType] = useState<TournamentPrizeType>("data_bundle");
   const [prizeAmount, setPrizeAmount] = useState("50");
   const [prizeBundleId, setPrizeBundleId] = useState("");
@@ -62,11 +90,48 @@ export function AdminTournamentsTab() {
   const [testPhone, setTestPhone] = useState("");
   const [creating, setCreating] = useState(false);
 
-  // Selected tournament for detail / bracket / prize awarding
+  // Selected tournament for detail / edit / bracket / prize awarding
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [winnerKeyInput, setWinnerKeyInput] = useState("");
   const [winnerPhoneOverride, setWinnerPhoneOverride] = useState("");
+
+  // Edit existing event state
+  const [editingEventId, setEditingEventId] = useState<string | null>(null);
+  const [editEventTitle, setEditEventTitle] = useState("");
+  const [editEventDesc, setEditEventDesc] = useState("");
+  const [editEventType, setEditEventType] = useState<SparEventType>("tournament");
+  const [editEventMinLevelId, setEditEventMinLevelId] = useState("");
+  const [editEventMinWins, setEditEventMinWins] = useState("0");
+  const [editEventMaxPlayers, setEditEventMaxPlayers] = useState(8);
+
+  // Levels CRUD state
+  const [newLvlNum, setNewLvlNum] = useState("7");
+  const [newLvlName, setNewLvlName] = useState("");
+  const [newLvlMinWins, setNewLvlMinWins] = useState("150");
+  const [newLvlColor, setNewLvlColor] = useState<LevelBadgeColor>("amber");
+  const [newLvlDesc, setNewLvlDesc] = useState("");
+  const [editingLevelId, setEditingLevelId] = useState<string | null>(null);
+  const [editLvlDraft, setEditLvlDraft] = useState<{
+    level_number: string;
+    name: string;
+    min_wins: string;
+    badge_color: LevelBadgeColor;
+    description: string;
+  }>({ level_number: "1", name: "", min_wins: "0", badge_color: "emerald", description: "" });
+
+  // Player Rankings win-adjustment state
+  const [winDrafts, setWinDrafts] = useState<Record<string, string>>({});
+
+  const { data: levels = DEFAULT_SPAR_LEVELS } = useQuery<SparLevelRow[]>({
+    queryKey: ["admin-spar-levels"],
+    queryFn: fetchSparLevels,
+  });
+
+  const { data: rankedPlayers = [], isLoading: rankingsLoading } = useQuery<SparLeaderboardEntry[]>({
+    queryKey: ["admin-spar-rankings"],
+    queryFn: () => fetchAllSparPlayersRanked(100),
+  });
 
   const { data: bundles = [] } = useQuery({
     queryKey: ["admin-spar-prize-bundles"],
@@ -132,12 +197,17 @@ export function AdminTournamentsTab() {
 
     const hours = Math.max(0.25, Number(startsInHours) || 24);
     const startsAt = new Date(Date.now() + hours * 60 * 60 * 1000).toISOString();
+    const pickedLevel = levels.find((l) => l.id === minLevelId) ?? null;
+    const effectiveMinWins = Math.max(0, Number(minWinsInput) || 0, pickedLevel ? pickedLevel.min_wins : 0);
 
     setCreating(true);
     try {
       const created = await createSparTournament({
         title,
         description,
+        event_type: eventType,
+        min_wins: effectiveMinWins,
+        min_level_id: pickedLevel ? pickedLevel.id : null,
         prize_type: prizeType,
         prize_amount: numericAmount,
         prize_bundle_id: chosenBundleId,
@@ -308,30 +378,535 @@ export function AdminTournamentsTab() {
     }
   };
 
+  const handleStartEditEvent = (t: SparTournamentRow) => {
+    setEditingEventId(t.id);
+    setEditEventTitle(t.title);
+    setEditEventDesc(t.description || "");
+    setEditEventType(t.event_type || "tournament");
+    setEditEventMinLevelId(t.min_level_id || "");
+    setEditEventMinWins(String(t.min_wins ?? 0));
+    setEditEventMaxPlayers(t.max_players);
+  };
+
+  const handleSaveEditEvent = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingEventId || !editEventTitle.trim()) return;
+    setBusyAction(`edit-event-${editingEventId}`);
+    try {
+      const pickedLevel = levels.find((l) => l.id === editEventMinLevelId) ?? null;
+      const effectiveMinWins = Math.max(0, Number(editEventMinWins) || 0, pickedLevel ? pickedLevel.min_wins : 0);
+      await updateSparTournament(editingEventId, {
+        title: editEventTitle,
+        description: editEventDesc,
+        event_type: editEventType,
+        min_wins: effectiveMinWins,
+        min_level_id: pickedLevel ? pickedLevel.id : null,
+        max_players: editEventMaxPlayers,
+      });
+      toast({ title: "Event updated!", description: "Players immediately see the updated win/level requirements." });
+      setEditingEventId(null);
+      qc.invalidateQueries({ queryKey: ["admin-spar-tournaments"] });
+    } catch (err: any) {
+      toast({ title: "Update failed", description: err?.message, variant: "destructive" });
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleCreateLevel = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newLvlName.trim()) {
+      toast({ title: "Enter level name", variant: "destructive" });
+      return;
+    }
+    setBusyAction("create-level");
+    try {
+      await createSparLevel({
+        level_number: Number(newLvlNum) || levels.length + 1,
+        name: newLvlName,
+        min_wins: Number(newLvlMinWins) || 0,
+        badge_color: newLvlColor,
+        description: newLvlDesc,
+      });
+      toast({ title: "Level added!", description: `${newLvlName} is now live on /play.` });
+      setNewLvlName("");
+      setNewLvlDesc("");
+      setNewLvlNum(String(levels.length + 2));
+      qc.invalidateQueries({ queryKey: ["admin-spar-levels"] });
+    } catch (err: any) {
+      toast({ title: "Could not add level", description: err?.message, variant: "destructive" });
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleSaveLevelEdit = async (id: string) => {
+    setBusyAction(`save-level-${id}`);
+    try {
+      await updateSparLevel(id, {
+        level_number: Number(editLvlDraft.level_number) || 1,
+        name: editLvlDraft.name,
+        min_wins: Number(editLvlDraft.min_wins) || 0,
+        badge_color: editLvlDraft.badge_color,
+        description: editLvlDraft.description,
+      });
+      toast({ title: "Level updated!", description: "All players & challenge gates updated immediately." });
+      setEditingLevelId(null);
+      qc.invalidateQueries({ queryKey: ["admin-spar-levels"] });
+    } catch (err: any) {
+      toast({ title: "Could not update level", description: err?.message, variant: "destructive" });
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleDeleteLevel = async (lvl: SparLevelRow) => {
+    if (!confirm(`Delete level "Lv.${lvl.level_number} ${lvl.name}"?`)) return;
+    setBusyAction(`del-level-${lvl.id}`);
+    try {
+      await deleteSparLevel(lvl.id);
+      toast({ title: "Level deleted" });
+      qc.invalidateQueries({ queryKey: ["admin-spar-levels"] });
+    } catch (err: any) {
+      toast({ title: "Delete failed", description: err?.message, variant: "destructive" });
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleSavePlayerWins = async (player: SparLeaderboardEntry) => {
+    const raw = winDrafts[player.player_key];
+    const nextWins = Number(raw);
+    if (!Number.isFinite(nextWins) || nextWins < 0) {
+      toast({ title: "Enter a valid non-negative number of wins", variant: "destructive" });
+      return;
+    }
+    setBusyAction(`wins-${player.player_key}`);
+    try {
+      await adminUpdatePlayerWins(player.player_key, nextWins);
+      toast({ title: "Player wins updated", description: `${player.display_name} now has ${Math.floor(nextWins)} wins.` });
+      setWinDrafts((prev) => {
+        const copy = { ...prev };
+        delete copy[player.player_key];
+        return copy;
+      });
+      qc.invalidateQueries({ queryKey: ["admin-spar-rankings"] });
+    } catch (err: any) {
+      toast({ title: "Update failed", description: err?.message, variant: "destructive" });
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
   return (
     <div className="space-y-6">
-      {/* Create Tournament Card */}
+      {/* Admin Spar Sub-Tabs: Tournaments & Challenges | Win Levels | Player Rankings */}
+      <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-border bg-card p-2 shadow-soft">
+        {(
+          [
+            { id: "events", label: `Tournaments & Challenges (${tournaments.length})`, icon: Trophy },
+            { id: "levels", label: `Win Levels (${levels.length})`, icon: Award },
+            { id: "rankings", label: `Player Rankings (${rankedPlayers.length})`, icon: Medal },
+          ] as const
+        ).map(({ id, label, icon: Icon }) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => setSubTab(id)}
+            className={cn(
+              "inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition-all",
+              subTab === id
+                ? "bg-primary text-primary-foreground shadow-soft"
+                : "text-muted-foreground hover:bg-secondary hover:text-foreground",
+            )}
+          >
+            <Icon className="h-3.5 w-3.5" />
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {/* ── SUB-TAB 2: ADMIN WIN LEVELS CRUD ── */}
+      {subTab === "levels" && (
+        <div className="space-y-5">
+          <form onSubmit={handleCreateLevel} className="rounded-2xl border border-border bg-card p-5 shadow-soft sm:p-6">
+            <div className="mb-4 flex items-center gap-3">
+              <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-violet-500/15 text-violet-500">
+                <Award className="h-5 w-5" />
+              </div>
+              <div>
+                <h2 className="text-base font-bold text-foreground">Add Win-Based Level</h2>
+                <p className="text-xs text-muted-foreground">
+                  Define how many wins unlock each level. Challenges & tournaments can require any level below.
+                </p>
+              </div>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-foreground">Level #</label>
+                <Input type="number" min="1" value={newLvlNum} onChange={(e) => setNewLvlNum(e.target.value)} className="h-10 rounded-xl font-mono font-bold" />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-foreground">Level Name</label>
+                <Input value={newLvlName} onChange={(e) => setNewLvlName(e.target.value)} placeholder="e.g. Spar King" className="h-10 rounded-xl" />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-foreground">Min Wins Required</label>
+                <Input type="number" min="0" value={newLvlMinWins} onChange={(e) => setNewLvlMinWins(e.target.value)} className="h-10 rounded-xl font-mono font-bold" />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-foreground">Badge Color</label>
+                <select
+                  value={newLvlColor}
+                  onChange={(e) => setNewLvlColor(e.target.value as LevelBadgeColor)}
+                  className="h-10 w-full rounded-xl border border-border bg-background px-3 text-xs font-semibold capitalize"
+                >
+                  {LEVEL_COLORS.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="space-y-1 sm:col-span-2 lg:col-span-4">
+                <label className="text-xs font-semibold text-foreground">Short Description (Optional)</label>
+                <Input value={newLvlDesc} onChange={(e) => setNewLvlDesc(e.target.value)} placeholder="Perks or status description shown to players…" className="h-10 rounded-xl" />
+              </div>
+            </div>
+
+            <Button type="submit" disabled={busyAction === "create-level"} className="mt-4 h-10 rounded-xl px-5 text-xs font-bold">
+              {busyAction === "create-level" ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Plus className="mr-1.5 h-3.5 w-3.5" />}
+              Add Level
+            </Button>
+          </form>
+
+          <div className="rounded-2xl border border-border bg-card p-5 shadow-soft">
+            <h3 className="mb-3 text-sm font-bold text-foreground">Configured Spar Levels ({levels.length})</h3>
+            <div className="space-y-2.5">
+              {levels.map((lvl) => {
+                const isEditing = editingLevelId === lvl.id;
+                const style = getLevelColorClasses(lvl.badge_color);
+                return (
+                  <div key={lvl.id} className="rounded-xl border border-border bg-background p-3.5">
+                    {isEditing ? (
+                      <div className="space-y-3">
+                        <div className="grid gap-2.5 sm:grid-cols-4">
+                          <Input
+                            type="number"
+                            min="1"
+                            value={editLvlDraft.level_number}
+                            onChange={(e) => setEditLvlDraft((d) => ({ ...d, level_number: e.target.value }))}
+                            placeholder="Lv #"
+                            className="h-9 rounded-lg font-mono text-xs"
+                          />
+                          <Input
+                            value={editLvlDraft.name}
+                            onChange={(e) => setEditLvlDraft((d) => ({ ...d, name: e.target.value }))}
+                            placeholder="Level name"
+                            className="h-9 rounded-lg text-xs font-semibold"
+                          />
+                          <Input
+                            type="number"
+                            min="0"
+                            value={editLvlDraft.min_wins}
+                            onChange={(e) => setEditLvlDraft((d) => ({ ...d, min_wins: e.target.value }))}
+                            placeholder="Min wins"
+                            className="h-9 rounded-lg font-mono text-xs font-bold"
+                          />
+                          <select
+                            value={editLvlDraft.badge_color}
+                            onChange={(e) => setEditLvlDraft((d) => ({ ...d, badge_color: e.target.value as LevelBadgeColor }))}
+                            className="h-9 rounded-lg border border-border bg-card px-2 text-xs font-semibold capitalize"
+                          >
+                            {LEVEL_COLORS.map((c) => (
+                              <option key={c} value={c}>
+                                {c}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <Input
+                          value={editLvlDraft.description}
+                          onChange={(e) => setEditLvlDraft((d) => ({ ...d, description: e.target.value }))}
+                          placeholder="Description"
+                          className="h-9 rounded-lg text-xs"
+                        />
+                        <div className="flex gap-2">
+                          <Button
+                            type="button"
+                            size="sm"
+                            disabled={busyAction === `save-level-${lvl.id}`}
+                            onClick={() => void handleSaveLevelEdit(lvl.id)}
+                            className="h-8 rounded-lg px-3 text-xs font-bold"
+                          >
+                            <Save className="mr-1 h-3 w-3" /> Save
+                          </Button>
+                          <Button type="button" size="sm" variant="ghost" onClick={() => setEditingLevelId(null)} className="h-8 rounded-lg text-xs">
+                            Cancel
+                          </Button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className={cn("inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-extrabold", style.badge)}>
+                              Lv.{lvl.level_number} {lvl.name}
+                            </span>
+                            <span className="font-mono text-xs font-bold text-foreground">
+                              {lvl.min_wins}+ wins required
+                            </span>
+                          </div>
+                          {lvl.description && <p className="text-xs text-muted-foreground">{lvl.description}</p>}
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
+                              setEditingLevelId(lvl.id);
+                              setEditLvlDraft({
+                                level_number: String(lvl.level_number),
+                                name: lvl.name,
+                                min_wins: String(lvl.min_wins),
+                                badge_color: lvl.badge_color,
+                                description: lvl.description || "",
+                              });
+                            }}
+                            className="h-8 rounded-lg px-2.5 text-xs font-semibold"
+                          >
+                            <Pencil className="mr-1 h-3 w-3" /> Edit
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            disabled={busyAction === `del-level-${lvl.id}`}
+                            onClick={() => void handleDeleteLevel(lvl)}
+                            className="h-8 rounded-lg px-2 text-rose-500 hover:text-rose-600"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </Button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── SUB-TAB 3: WIN-RANKED PLAYER LEADERBOARD ── */}
+      {subTab === "rankings" && (
+        <div className="rounded-2xl border border-border bg-card p-5 shadow-soft">
+          <div className="mb-4 flex items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base font-bold text-foreground">Player Rankings (Sorted by Wins)</h2>
+              <p className="text-xs text-muted-foreground">
+                Players automatically level up as their wins grow. You can also adjust a player&apos;s wins if needed.
+              </p>
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => qc.invalidateQueries({ queryKey: ["admin-spar-rankings"] })}
+              className="h-9 rounded-xl text-xs font-semibold"
+            >
+              <RefreshCw className="mr-1.5 h-3.5 w-3.5" /> Refresh
+            </Button>
+          </div>
+
+          {rankingsLoading ? (
+            <div className="flex items-center justify-center py-10 text-xs text-muted-foreground">
+              <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Loading rankings…
+            </div>
+          ) : rankedPlayers.length === 0 ? (
+            <p className="py-10 text-center text-xs text-muted-foreground">No Spar players recorded yet.</p>
+          ) : (
+            <div className="space-y-2">
+              {rankedPlayers.map((p, idx) => {
+                const lvl = resolvePlayerLevel(p.wins, levels);
+                const style = getLevelColorClasses(lvl.current.badge_color);
+                const draftVal = winDrafts[p.player_key];
+                const isEditingWins = draftVal !== undefined;
+                return (
+                  <div
+                    key={p.player_key}
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-background px-3.5 py-2.5"
+                  >
+                    <div className="flex min-w-0 items-center gap-3">
+                      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-secondary font-mono text-xs font-extrabold">
+                        #{idx + 1}
+                      </span>
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="truncate text-sm font-bold text-foreground">{p.display_name}</span>
+                          <span className={cn("inline-flex rounded-full border px-2 py-0.5 text-[10px] font-extrabold", style.badge)}>
+                            Lv.{lvl.current.level_number} {lvl.current.name}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-muted-foreground">
+                          <strong className="text-foreground">{p.wins}W</strong> – {p.losses}L · {p.games_played} games
+                          {p.win_streak >= 2 && (
+                            <span className="ml-1.5 inline-flex items-center gap-0.5 font-bold text-amber-500">
+                              <Flame className="h-3 w-3" /> {p.win_streak} streak
+                            </span>
+                          )}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      {isEditingWins ? (
+                        <>
+                          <Input
+                            type="number"
+                            min="0"
+                            value={draftVal}
+                            onChange={(e) => setWinDrafts((prev) => ({ ...prev, [p.player_key]: e.target.value }))}
+                            className="h-8 w-20 rounded-lg font-mono text-xs font-bold"
+                          />
+                          <Button
+                            type="button"
+                            size="sm"
+                            disabled={busyAction === `wins-${p.player_key}`}
+                            onClick={() => void handleSavePlayerWins(p)}
+                            className="h-8 rounded-lg px-2.5 text-xs font-bold"
+                          >
+                            Save
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            onClick={() =>
+                              setWinDrafts((prev) => {
+                                const c = { ...prev };
+                                delete c[p.player_key];
+                                return c;
+                              })
+                            }
+                            className="h-8 rounded-lg px-2 text-xs"
+                          >
+                            Cancel
+                          </Button>
+                        </>
+                      ) : (
+                        <>
+                          <span className="font-mono text-sm font-extrabold text-foreground">{p.wins} Wins</span>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => setWinDrafts((prev) => ({ ...prev, [p.player_key]: String(p.wins) }))}
+                            className="h-8 rounded-lg px-2.5 text-xs font-semibold"
+                          >
+                            <Pencil className="mr-1 h-3 w-3" /> Set Wins
+                          </Button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ── SUB-TAB 1: TOURNAMENTS & GATED CHALLENGES ── */}
+      {subTab === "events" && (
+        <>
+      {/* Create Tournament / Challenge Card */}
       <form onSubmit={handleCreateTournament} className="rounded-2xl border border-border bg-card p-5 shadow-soft sm:p-6">
         <div className="mb-5 flex items-center gap-3">
           <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-amber-500/15 text-amber-500">
-            <Trophy className="h-5 w-5" />
+            {eventType === "challenge" ? <Swords className="h-5 w-5 text-violet-500" /> : <Trophy className="h-5 w-5" />}
           </div>
           <div>
-            <h2 className="text-lg font-bold text-foreground">Launch Spar Tournament</h2>
+            <h2 className="text-lg font-bold text-foreground">Launch Spar Tournament or Challenge</h2>
             <p className="text-xs text-muted-foreground">
-              Set a Money (wallet credit) or Data Bundle prize and automatically notify players via Web Push & SMS.
+              Set a Money or Data Bundle prize, choose the required Win Level, and notify players via Web Push & SMS.
             </p>
           </div>
         </div>
 
         <div className="grid gap-4 md:grid-cols-2">
           <div className="space-y-1.5">
-            <label className="text-xs font-semibold text-foreground">Tournament Title</label>
+            <label className="text-xs font-semibold text-foreground">Event Type</label>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setEventType("tournament")}
+                className={cn(
+                  "flex h-11 items-center justify-center gap-2 rounded-xl border text-xs font-bold transition-all",
+                  eventType === "tournament"
+                    ? "border-primary bg-primary text-primary-foreground"
+                    : "border-border bg-background text-muted-foreground hover:text-foreground",
+                )}
+              >
+                <Trophy className="h-4 w-4" /> Tournament
+              </button>
+              <button
+                type="button"
+                onClick={() => setEventType("challenge")}
+                className={cn(
+                  "flex h-11 items-center justify-center gap-2 rounded-xl border text-xs font-bold transition-all",
+                  eventType === "challenge"
+                    ? "border-violet-600 bg-violet-600 text-white"
+                    : "border-border bg-background text-muted-foreground hover:text-foreground",
+                )}
+              >
+                <Swords className="h-4 w-4" /> Challenge
+              </button>
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="text-xs font-semibold text-foreground">Title</label>
             <Input
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="e.g. Friday Spar Challenge"
+              placeholder={eventType === "challenge" ? "e.g. Challenger 10-Win Cash Duel" : "e.g. Friday Spar Championship"}
               className="h-11 rounded-xl"
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="text-xs font-semibold text-foreground">Required Level (Unlock Gate)</label>
+            <select
+              value={minLevelId}
+              onChange={(e) => {
+                const id = e.target.value;
+                setMinLevelId(id);
+                const found = levels.find((l) => l.id === id);
+                setMinWinsInput(String(found ? found.min_wins : 0));
+              }}
+              className="h-11 w-full rounded-xl border border-border bg-background px-3 text-xs font-semibold text-foreground"
+            >
+              <option value="">Open to All Levels (or custom wins)</option>
+              {levels.map((lvl) => (
+                <option key={lvl.id} value={lvl.id}>
+                  Lv.{lvl.level_number} {lvl.name} ({lvl.min_wins}+ wins)
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="text-xs font-semibold text-foreground">Minimum Wins to Register</label>
+            <Input
+              type="number"
+              min="0"
+              value={minWinsInput}
+              onChange={(e) => setMinWinsInput(e.target.value)}
+              placeholder="0"
+              className="h-11 rounded-xl font-mono font-bold"
             />
           </div>
 
@@ -564,6 +1139,21 @@ export function AdminTournamentsTab() {
                     <p className="mt-1 text-xs font-semibold text-amber-600 dark:text-amber-400">
                       Prize: {t.prize_label} ({t.prize_type === "money" ? "Cash" : "Data"})
                     </p>
+                    <p className="mt-0.5 flex items-center gap-1.5 text-[10px] font-semibold text-muted-foreground">
+                      <span className="uppercase">{t.event_type || "tournament"}</span>
+                      <span>·</span>
+                      {(() => {
+                        const req = getEventRequiredWins(t, levels);
+                        return req.minWins > 0 ? (
+                          <span className="inline-flex items-center gap-0.5 text-amber-600 dark:text-amber-300">
+                            <Lock className="h-2.5 w-2.5" />
+                            {req.requiredLevel ? `Lv.${req.requiredLevel.level_number} ${req.requiredLevel.name}` : `${req.minWins}+ wins`}
+                          </span>
+                        ) : (
+                          <span>Open to all</span>
+                        );
+                      })()}
+                    </p>
                   </button>
                 );
               })}
@@ -580,20 +1170,37 @@ export function AdminTournamentsTab() {
                 <p className="mt-0.5 text-xs text-muted-foreground">
                   Prize: <strong className="text-foreground">{selectedTournament.prize_label}</strong> · First to{" "}
                   {selectedTournament.target_score} pts · {entries.length}/{selectedTournament.max_players} players
+                  {(() => {
+                    const req = getEventRequiredWins(selectedTournament, levels);
+                    return req.minWins > 0
+                      ? ` · Requires ${req.requiredLevel ? `Lv.${req.requiredLevel.level_number} ${req.requiredLevel.name} (${req.minWins}+ wins)` : `${req.minWins}+ wins`}`
+                      : " · Open to all levels";
+                  })()}
                 </p>
               </div>
               <div className="flex flex-wrap gap-2">
                 {selectedTournament.status === "open" && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    disabled={busyAction === `notify-${selectedTournament.id}`}
-                    onClick={() => handleBroadcastLaunch(selectedTournament)}
-                    className="h-9 rounded-xl text-xs font-bold"
-                  >
-                    <Send className="mr-1.5 h-3.5 w-3.5" /> Re-Notify Players
-                  </Button>
+                  <>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => handleStartEditEvent(selectedTournament)}
+                      className="h-9 rounded-xl text-xs font-bold"
+                    >
+                      <Pencil className="mr-1.5 h-3.5 w-3.5" /> Edit Gate / Info
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={busyAction === `notify-${selectedTournament.id}`}
+                      onClick={() => handleBroadcastLaunch(selectedTournament)}
+                      className="h-9 rounded-xl text-xs font-bold"
+                    >
+                      <Send className="mr-1.5 h-3.5 w-3.5" /> Re-Notify Players
+                    </Button>
+                  </>
                 )}
                 {(selectedTournament.status === "open" || selectedTournament.status === "in_progress") && (
                   <>
@@ -623,6 +1230,96 @@ export function AdminTournamentsTab() {
                 )}
               </div>
             </div>
+
+            {/* Inline Edit Event / Gate Requirements Form */}
+            {editingEventId === selectedTournament.id && (
+              <form
+                onSubmit={handleSaveEditEvent}
+                className="space-y-3 rounded-xl border border-primary/30 bg-primary/[0.04] p-4"
+              >
+                <p className="text-xs font-bold uppercase tracking-wider text-primary">
+                  Update Event Details & Win Requirement
+                </p>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-semibold">Title</label>
+                    <Input value={editEventTitle} onChange={(e) => setEditEventTitle(e.target.value)} className="h-9 rounded-lg text-xs font-semibold" />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-semibold">Type</label>
+                    <select
+                      value={editEventType}
+                      onChange={(e) => setEditEventType(e.target.value as SparEventType)}
+                      className="h-9 w-full rounded-lg border border-border bg-background px-2.5 text-xs font-semibold"
+                    >
+                      <option value="tournament">Tournament</option>
+                      <option value="challenge">Challenge</option>
+                    </select>
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-semibold">Required Level</label>
+                    <select
+                      value={editEventMinLevelId}
+                      onChange={(e) => {
+                        const id = e.target.value;
+                        setEditEventMinLevelId(id);
+                        const found = levels.find((l) => l.id === id);
+                        setEditEventMinWins(String(found ? found.min_wins : 0));
+                      }}
+                      className="h-9 w-full rounded-lg border border-border bg-background px-2.5 text-xs font-semibold"
+                    >
+                      <option value="">Open to All Levels</option>
+                      {levels.map((lvl) => (
+                        <option key={lvl.id} value={lvl.id}>
+                          Lv.{lvl.level_number} {lvl.name} ({lvl.min_wins}+ wins)
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-semibold">Min Wins Required</label>
+                    <Input
+                      type="number"
+                      min="0"
+                      value={editEventMinWins}
+                      onChange={(e) => setEditEventMinWins(e.target.value)}
+                      className="h-9 rounded-lg font-mono text-xs font-bold"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-semibold">Max Players</label>
+                    <select
+                      value={editEventMaxPlayers}
+                      onChange={(e) => setEditEventMaxPlayers(Number(e.target.value))}
+                      className="h-9 w-full rounded-lg border border-border bg-background px-2.5 text-xs font-semibold"
+                    >
+                      {MAX_PLAYERS_OPTIONS.map((n) => (
+                        <option key={n} value={n}>
+                          {n} players
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-semibold">Description</label>
+                    <Input value={editEventDesc} onChange={(e) => setEditEventDesc(e.target.value)} className="h-9 rounded-lg text-xs" />
+                  </div>
+                </div>
+                <div className="flex gap-2">
+                  <Button
+                    type="submit"
+                    size="sm"
+                    disabled={busyAction === `edit-event-${selectedTournament.id}`}
+                    className="h-8 rounded-lg px-3.5 text-xs font-bold"
+                  >
+                    <Save className="mr-1 h-3 w-3" /> Save Changes
+                  </Button>
+                  <Button type="button" size="sm" variant="ghost" onClick={() => setEditingEventId(null)} className="h-8 rounded-lg text-xs">
+                    Cancel
+                  </Button>
+                </div>
+              </form>
+            )}
 
             {/* Registered Players */}
             <div>
@@ -734,6 +1431,8 @@ export function AdminTournamentsTab() {
           </div>
         )}
       </div>
+        </>
+      )}
     </div>
   );
 }

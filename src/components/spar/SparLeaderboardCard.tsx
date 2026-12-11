@@ -1,7 +1,13 @@
 import { Flame, Loader2, Medal, RefreshCw, Trophy } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { getRatingTier, type SparLeaderboardEntry } from "@/lib/spar/sparMultiplayer";
+import type { SparLeaderboardEntry } from "@/lib/spar/sparMultiplayer";
+import {
+  DEFAULT_SPAR_LEVELS,
+  getLevelColorClasses,
+  resolvePlayerLevel,
+  type SparLevelRow,
+} from "@/lib/spar/sparSocial";
 
 const RANK_BADGE_STYLES = [
   "bg-amber-400/20 text-amber-500 border-amber-400/40",
@@ -12,6 +18,7 @@ const RANK_BADGE_STYLES = [
 export function SparLeaderboardCard({
   entries,
   myPlayerKey,
+  levels = DEFAULT_SPAR_LEVELS,
   loading,
   error,
   onRefresh,
@@ -19,6 +26,7 @@ export function SparLeaderboardCard({
 }: {
   entries: SparLeaderboardEntry[];
   myPlayerKey: string;
+  levels?: SparLevelRow[];
   loading: boolean;
   error?: string | null;
   onRefresh: () => void;
@@ -35,7 +43,7 @@ export function SparLeaderboardCard({
           </div>
           <div>
             <h3 className="text-sm font-bold text-foreground">Top Players</h3>
-            <p className="text-[11px] text-muted-foreground">Highest rated Spar players</p>
+            <p className="text-[11px] text-muted-foreground">Ranked by total Spar wins</p>
           </div>
         </div>
         <Button
@@ -74,7 +82,8 @@ export function SparLeaderboardCard({
         ) : (
           <ul className="divide-y divide-border/60">
             {visibleEntries.map((entry, idx) => {
-              const tier = getRatingTier(entry.rating);
+              const lvl = resolvePlayerLevel(entry.wins, levels);
+              const lvlStyle = getLevelColorClasses(lvl.current.badge_color);
               const isMe = entry.player_key === myPlayerKey;
               return (
                 <li
@@ -102,10 +111,12 @@ export function SparLeaderboardCard({
                           </span>
                         )}
                       </p>
-                      <p className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                      <p className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
                         <span>#{idx + 1}</span>
                         <span>·</span>
-                        <span className={cn("font-semibold", tier.colorClass)}>{tier.label}</span>
+                        <span className={cn("font-bold", lvlStyle.text)}>
+                          Lv.{lvl.current.level_number} {lvl.current.name}
+                        </span>
                         <span>·</span>
                         <span className="tabular-nums">
                           {entry.wins}W–{entry.losses}L
@@ -120,8 +131,8 @@ export function SparLeaderboardCard({
                     </div>
                   </div>
                   <div className="shrink-0 text-right">
-                    <p className="text-sm font-extrabold tabular-nums text-foreground">{entry.rating}</p>
-                    <p className="text-[9px] font-bold uppercase tracking-wider text-muted-foreground">Rating</p>
+                    <p className="text-sm font-extrabold tabular-nums text-foreground">{entry.wins}</p>
+                    <p className="text-[9px] font-bold uppercase tracking-wider text-muted-foreground">Wins</p>
                   </div>
                 </li>
               );

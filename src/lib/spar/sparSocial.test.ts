@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { buildSparInviteUrl, formatCountdown, pairBracketRound } from "./sparSocial";
+import {
+  buildSparInviteUrl,
+  canRegisterForEvent,
+  DEFAULT_SPAR_LEVELS,
+  formatCountdown,
+  getEventRequiredWins,
+  pairBracketRound,
+  resolvePlayerLevel,
+} from "./sparSocial";
 
 describe("sparSocial helpers", () => {
   it("formats countdown timers cleanly for hours, days, and past timestamps", () => {
@@ -35,5 +43,40 @@ describe("sparSocial helpers", () => {
     expect(matches[0].guest_key).toBe("p2");
     expect(matches[0].initial_state.targetScore).toBe(5);
     expect(byePlayer?.player_key).toBe("p3");
+  });
+
+  it("resolves win-based player levels and progress accurately", () => {
+    const rookie = resolvePlayerLevel(0, DEFAULT_SPAR_LEVELS);
+    expect(rookie.current.name).toBe("Rookie");
+    expect(rookie.next?.name).toBe("Contender");
+    expect(rookie.winsToNext).toBe(3);
+    expect(rookie.progressPct).toBe(0);
+
+    const contender = resolvePlayerLevel(6, DEFAULT_SPAR_LEVELS);
+    expect(contender.current.name).toBe("Contender");
+    expect(contender.next?.name).toBe("Challenger");
+    expect(contender.winsToNext).toBe(4);
+    expect(contender.progressPct).toBe(43);
+
+    const legend = resolvePlayerLevel(140, DEFAULT_SPAR_LEVELS);
+    expect(legend.current.name).toBe("Grandmaster");
+    expect(legend.next).toBeNull();
+    expect(legend.winsToNext).toBe(0);
+    expect(legend.progressPct).toBe(100);
+  });
+
+  it("checks challenge/tournament registration eligibility by wins and level", () => {
+    const challengerLvl = DEFAULT_SPAR_LEVELS.find((l) => l.name === "Challenger")!;
+    const req = getEventRequiredWins({ min_wins: 5, min_level_id: challengerLvl.id }, DEFAULT_SPAR_LEVELS);
+    expect(req.minWins).toBe(10);
+    expect(req.requiredLevel?.name).toBe("Challenger");
+
+    const locked = canRegisterForEvent(4, { min_wins: 0, min_level_id: challengerLvl.id }, DEFAULT_SPAR_LEVELS);
+    expect(locked.eligible).toBe(false);
+    expect(locked.winsNeeded).toBe(6);
+
+    const unlocked = canRegisterForEvent(10, { min_wins: 0, min_level_id: challengerLvl.id }, DEFAULT_SPAR_LEVELS);
+    expect(unlocked.eligible).toBe(true);
+    expect(unlocked.winsNeeded).toBe(0);
   });
 });

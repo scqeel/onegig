@@ -3,12 +3,37 @@ import { createInitialMultiplayerState, type SparLeaderboardEntry, type SparRoom
 
 export type TournamentStatus = "draft" | "open" | "in_progress" | "completed" | "cancelled";
 export type TournamentPrizeType = "money" | "data_bundle";
+export type SparEventType = "tournament" | "challenge";
+export type LevelBadgeColor = "slate" | "emerald" | "sky" | "violet" | "amber" | "rose";
+
+export interface SparLevelRow {
+  id: string;
+  level_number: number;
+  name: string;
+  min_wins: number;
+  badge_color: LevelBadgeColor;
+  description: string | null;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export const DEFAULT_SPAR_LEVELS: SparLevelRow[] = [
+  { id: "default-lv-1", level_number: 1, name: "Rookie", min_wins: 0, badge_color: "slate", description: "Starting rank for every new Spar player." },
+  { id: "default-lv-2", level_number: 2, name: "Contender", min_wins: 3, badge_color: "emerald", description: "Unlock beginner challenges & community brackets." },
+  { id: "default-lv-3", level_number: 3, name: "Challenger", min_wins: 10, badge_color: "sky", description: "Proven table competitor eligible for mid-tier prizes." },
+  { id: "default-lv-4", level_number: 4, name: "Strategist", min_wins: 25, badge_color: "violet", description: "Master of trick-5 control and 6/7 bonus finishes." },
+  { id: "default-lv-5", level_number: 5, name: "Champion", min_wins: 50, badge_color: "amber", description: "Elite Spar veteran eligible for high-stakes tournaments." },
+  { id: "default-lv-6", level_number: 6, name: "Grandmaster", min_wins: 100, badge_color: "rose", description: "Top-tier Ghanaian Spar legend." },
+];
 
 export interface SparTournamentRow {
   id: string;
   title: string;
   description: string | null;
   status: TournamentStatus;
+  event_type: SparEventType;
+  min_wins: number;
+  min_level_id: string | null;
   prize_type: TournamentPrizeType;
   prize_amount: number | null;
   prize_bundle_id: string | null;
@@ -131,10 +156,209 @@ export function pairBracketRound(
   return { matches, byePlayer };
 }
 
+export function resolvePlayerLevel(
+  wins: number,
+  levels: SparLevelRow[] = DEFAULT_SPAR_LEVELS,
+): {
+  current: SparLevelRow;
+  next: SparLevelRow | null;
+  winsToNext: number;
+  progressPct: number;
+} {
+  const safeWins = Math.max(0, Math.floor(Number(wins) || 0));
+  const sorted = [...(levels.length > 0 ? levels : DEFAULT_SPAR_LEVELS)].sort(
+    (a, b) => a.min_wins - b.min_wins || a.level_number - b.level_number,
+  );
+
+  let currentIndex = 0;
+  for (let i = 0; i < sorted.length; i++) {
+    if (safeWins >= sorted[i].min_wins) {
+      currentIndex = i;
+    } else {
+      break;
+    }
+  }
+
+  const current = sorted[currentIndex];
+  const next = sorted[currentIndex + 1] ?? null;
+  if (!next) {
+    return { current, next: null, winsToNext: 0, progressPct: 100 };
+  }
+
+  const span = Math.max(1, next.min_wins - current.min_wins);
+  const gained = Math.max(0, safeWins - current.min_wins);
+  const winsToNext = Math.max(0, next.min_wins - safeWins);
+  const progressPct = Math.min(100, Math.max(0, Math.round((gained / span) * 100)));
+  return { current, next, winsToNext, progressPct };
+}
+
+export function getEventRequiredWins(
+  event: Pick<SparTournamentRow, "min_wins" | "min_level_id">,
+  levels: SparLevelRow[] = DEFAULT_SPAR_LEVELS,
+): {
+  minWins: number;
+  requiredLevel: SparLevelRow | null;
+} {
+  const requiredLevel = event.min_level_id
+    ? (levels.find((l) => l.id === event.min_level_id) ?? null)
+    : null;
+  const minWins = Math.max(0, Number(event.min_wins || 0), requiredLevel ? requiredLevel.min_wins : 0);
+  return { minWins, requiredLevel };
+}
+
+export function canRegisterForEvent(
+  playerWins: number,
+  event: Pick<SparTournamentRow, "min_wins" | "min_level_id">,
+  levels: SparLevelRow[] = DEFAULT_SPAR_LEVELS,
+): {
+  eligible: boolean;
+  winsNeeded: number;
+  minWins: number;
+  requiredLevel: SparLevelRow | null;
+} {
+  const safeWins = Math.max(0, Math.floor(Number(playerWins) || 0));
+  const { minWins, requiredLevel } = getEventRequiredWins(event, levels);
+  const winsNeeded = Math.max(0, minWins - safeWins);
+  return {
+    eligible: winsNeeded === 0,
+    winsNeeded,
+    minWins,
+    requiredLevel,
+  };
+}
+
+export function getLevelColorClasses(color: string): {
+  badge: string;
+  text: string;
+  bar: string;
+} {
+  switch (color) {
+    case "emerald":
+      return {
+        badge: "border-emerald-500/35 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
+        text: "text-emerald-600 dark:text-emerald-400",
+        bar: "bg-emerald-500",
+      };
+    case "sky":
+      return {
+        badge: "border-sky-500/35 bg-sky-500/15 text-sky-700 dark:text-sky-300",
+        text: "text-sky-600 dark:text-sky-400",
+        bar: "bg-sky-500",
+      };
+    case "violet":
+      return {
+        badge: "border-violet-500/35 bg-violet-500/15 text-violet-700 dark:text-violet-300",
+        text: "text-violet-600 dark:text-violet-400",
+        bar: "bg-violet-500",
+      };
+    case "amber":
+      return {
+        badge: "border-amber-500/35 bg-amber-500/15 text-amber-700 dark:text-amber-300",
+        text: "text-amber-600 dark:text-amber-400",
+        bar: "bg-amber-500",
+      };
+    case "rose":
+      return {
+        badge: "border-rose-500/35 bg-rose-500/15 text-rose-700 dark:text-rose-300",
+        text: "text-rose-600 dark:text-rose-400",
+        bar: "bg-rose-500",
+      };
+    default:
+      return {
+        badge: "border-border bg-secondary text-muted-foreground",
+        text: "text-muted-foreground",
+        bar: "bg-slate-400",
+      };
+  }
+}
+
 // ── Supabase helpers ──
 
 const rpc = supabase.rpc.bind(supabase) as (fn: string, params?: Record<string, unknown>) => Promise<{ data: any; error: any }>;
 const fromTable = (name: string) => (supabase.from as any)(name);
+
+// Win-Based Levels
+export async function fetchSparLevels(): Promise<SparLevelRow[]> {
+  const { data, error } = await fromTable("spar_levels")
+    .select("*")
+    .order("min_wins", { ascending: true })
+    .order("level_number", { ascending: true });
+  if (error) throw error;
+  const rows = (data ?? []) as SparLevelRow[];
+  return rows.length > 0 ? rows : DEFAULT_SPAR_LEVELS;
+}
+
+export async function createSparLevel(input: {
+  level_number: number;
+  name: string;
+  min_wins: number;
+  badge_color: LevelBadgeColor;
+  description?: string;
+}): Promise<SparLevelRow> {
+  const { data, error } = await fromTable("spar_levels")
+    .insert({
+      level_number: Math.max(1, Math.floor(input.level_number)),
+      name: input.name.trim(),
+      min_wins: Math.max(0, Math.floor(input.min_wins)),
+      badge_color: input.badge_color,
+      description: input.description?.trim() || null,
+    })
+    .select("*")
+    .single();
+  if (error) throw error;
+  return data as SparLevelRow;
+}
+
+export async function updateSparLevel(
+  id: string,
+  input: {
+    level_number?: number;
+    name?: string;
+    min_wins?: number;
+    badge_color?: LevelBadgeColor;
+    description?: string | null;
+  },
+): Promise<SparLevelRow> {
+  const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
+  if (input.level_number !== undefined) patch.level_number = Math.max(1, Math.floor(input.level_number));
+  if (input.name !== undefined) patch.name = input.name.trim();
+  if (input.min_wins !== undefined) patch.min_wins = Math.max(0, Math.floor(input.min_wins));
+  if (input.badge_color !== undefined) patch.badge_color = input.badge_color;
+  if (input.description !== undefined) patch.description = input.description?.trim() || null;
+
+  const { data, error } = await fromTable("spar_levels")
+    .update(patch)
+    .eq("id", id)
+    .select("*")
+    .single();
+  if (error) throw error;
+  return data as SparLevelRow;
+}
+
+export async function deleteSparLevel(id: string): Promise<void> {
+  const { error } = await fromTable("spar_levels").delete().eq("id", id);
+  if (error) throw error;
+}
+
+export async function adminUpdatePlayerWins(playerKey: string, wins: number): Promise<SparLeaderboardEntry> {
+  const { data, error } = await rpc("spar_admin_update_player_wins", {
+    p_player_key: playerKey,
+    p_wins: Math.max(0, Math.floor(wins)),
+  });
+  if (error) throw error;
+  return data as SparLeaderboardEntry;
+}
+
+export async function fetchAllSparPlayersRanked(limit = 100): Promise<SparLeaderboardEntry[]> {
+  const { data, error } = await fromTable("spar_players")
+    .select("*")
+    .order("wins", { ascending: false })
+    .order("win_streak", { ascending: false })
+    .order("rating", { ascending: false })
+    .limit(limit);
+  if (error) throw error;
+  return (data ?? []) as SparLeaderboardEntry[];
+}
 
 // Tournaments
 export async function fetchSparTournaments(): Promise<SparTournamentRow[]> {
@@ -194,6 +418,9 @@ export async function registerForTournament(
 export async function createSparTournament(input: {
   title: string;
   description?: string;
+  event_type?: SparEventType;
+  min_wins?: number;
+  min_level_id?: string | null;
   prize_type: TournamentPrizeType;
   prize_amount?: number | null;
   prize_bundle_id?: string | null;
@@ -208,6 +435,9 @@ export async function createSparTournament(input: {
       title: input.title.trim(),
       description: input.description?.trim() || null,
       status: "open",
+      event_type: input.event_type === "challenge" ? "challenge" : "tournament",
+      min_wins: Math.max(0, Math.floor(Number(input.min_wins || 0))),
+      min_level_id: input.min_level_id || null,
       prize_type: input.prize_type,
       prize_amount: input.prize_type === "money" ? Number(input.prize_amount || 0) : null,
       prize_bundle_id: input.prize_type === "data_bundle" ? input.prize_bundle_id || null : null,
@@ -217,6 +447,38 @@ export async function createSparTournament(input: {
       starts_at: input.starts_at,
       created_by: input.created_by || null,
     })
+    .select("*")
+    .single();
+  if (error) throw error;
+  return data as SparTournamentRow;
+}
+
+export async function updateSparTournament(
+  id: string,
+  input: {
+    title?: string;
+    description?: string | null;
+    event_type?: SparEventType;
+    min_wins?: number;
+    min_level_id?: string | null;
+    max_players?: number;
+    target_score?: number;
+    starts_at?: string;
+  },
+): Promise<SparTournamentRow> {
+  const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
+  if (input.title !== undefined) patch.title = input.title.trim();
+  if (input.description !== undefined) patch.description = input.description?.trim() || null;
+  if (input.event_type !== undefined) patch.event_type = input.event_type === "challenge" ? "challenge" : "tournament";
+  if (input.min_wins !== undefined) patch.min_wins = Math.max(0, Math.floor(Number(input.min_wins || 0)));
+  if (input.min_level_id !== undefined) patch.min_level_id = input.min_level_id || null;
+  if (input.max_players !== undefined) patch.max_players = input.max_players;
+  if (input.target_score !== undefined) patch.target_score = input.target_score === 10 ? 10 : 5;
+  if (input.starts_at !== undefined) patch.starts_at = input.starts_at;
+
+  const { data, error } = await fromTable("spar_tournaments")
+    .update(patch)
+    .eq("id", id)
     .select("*")
     .single();
   if (error) throw error;
@@ -277,6 +539,7 @@ export async function searchSparPlayers(query: string, excludeKey: string): Prom
   let q = fromTable("spar_players")
     .select("*")
     .neq("player_key", excludeKey)
+    .order("wins", { ascending: false })
     .order("rating", { ascending: false })
     .limit(15);
   if (clean) {

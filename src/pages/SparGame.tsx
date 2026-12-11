@@ -72,7 +72,6 @@ import {
   fetchSparRoomById,
   findOrCreateOnlineRoom,
   getOrCreateSparIdentity,
-  getRatingTier,
   joinRoomByCode,
   leaveSparRoom,
   markMultiplayerHandDealt,
@@ -90,13 +89,18 @@ import {
 import {
   buildSparInviteUrl,
   createAndSendInvitation,
+  DEFAULT_SPAR_LEVELS,
   fetchMyPendingInvitations,
   fetchOpenRoomByHost,
   fetchRoomByCode,
+  fetchSparLevels,
+  getLevelColorClasses,
   postRoomMessage,
+  resolvePlayerLevel,
   respondInvitation,
   sendFriendRequest,
   type SparInvitationRow,
+  type SparLevelRow,
   type SparRoomMessageRow,
 } from "@/lib/spar/sparSocial";
 import { useSparOpenMic } from "@/lib/spar/useSparOpenMic";
@@ -363,8 +367,9 @@ export default function SparGamePage() {
     };
   }, []);
 
-  // Leaderboard state
+  // Leaderboard & Win-Based Levels state
   const [leaderboard, setLeaderboard] = useState<SparLeaderboardEntry[]>([]);
+  const [sparLevels, setSparLevels] = useState<SparLevelRow[]>(DEFAULT_SPAR_LEVELS);
   const [myStats, setMyStats] = useState<SparLeaderboardEntry | null>(null);
   const [leaderboardLoading, setLeaderboardLoading] = useState(false);
   const [leaderboardError, setLeaderboardError] = useState<string | null>(null);
@@ -714,18 +719,44 @@ export default function SparGamePage() {
     setLeaderboardLoading(true);
     setLeaderboardError(null);
     try {
-      const [entries, me] = await Promise.all([
-        fetchSparLeaderboard(20),
+      const [entries, me, lvls] = await Promise.all([
+        fetchSparLeaderboard(25),
         fetchMySparProfile(identity.playerKey),
+        fetchSparLevels().catch(() => DEFAULT_SPAR_LEVELS),
       ]);
       setLeaderboard(entries);
       setMyStats(me);
+      setSparLevels(lvls);
     } catch (err: any) {
       setLeaderboardError(err?.message || "Could not load leaderboard.");
     } finally {
       setLeaderboardLoading(false);
     }
   }, [identity.playerKey]);
+
+  // Realtime sync whenever Admin updates spar_levels
+  useEffect(() => {
+    let channel: ReturnType<typeof supabase.channel> | null = null;
+    try {
+      channel = supabase
+        .channel("spar-levels-live")
+        .on("postgres_changes", { event: "*", schema: "public", table: "spar_levels" }, () => {
+          void fetchSparLevels()
+            .then(setSparLevels)
+            .catch(() => {});
+        })
+        .subscribe();
+    } catch {
+      // Non-blocking
+    }
+    return () => {
+      try {
+        if (channel) supabase.removeChannel(channel);
+      } catch {
+        // Ignore
+      }
+    };
+  }, []);
 
   const refreshInvitations = useCallback(async () => {
     try {
@@ -1396,7 +1427,9 @@ export default function SparGamePage() {
 
   const handResult = activePerspectiveState?.lastHandResult ?? null;
   const isShowingHandResult = Boolean(activePerspectiveState && activePerspectiveState.phase !== "playing" && !trickFeedback);
-  const myTier = getRatingTier(myStats?.rating ?? 1000);
+  const myWins = myStats?.wins ?? matchRecord.wins;
+  const myLevelInfo = useMemo(() => resolvePlayerLevel(myWins, sparLevels), [myWins, sparLevels]);
+  const myLevelStyle = getLevelColorClasses(myLevelInfo.current.badge_color);
   const inviteUrl = activeRoom && typeof window !== "undefined" ? buildSparInviteUrl(window.location.origin, { roomCode: activeRoom.code }) : "";
   const watchUrl = activeRoom && typeof window !== "undefined" ? buildSparInviteUrl(window.location.origin, { watchCode: activeRoom.code }) : "";
 
@@ -1894,56 +1927,104 @@ export default function SparGamePage() {
               </div>
             )}
 
-            {/* Player Identity & Rating Strip */}
-            <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card px-4 py-3 shadow-soft">
-              {editingName ? (
-                <form onSubmit={handleSaveNickname} className="flex w-full items-center gap-2 sm:w-auto">
-                  <Input
-                    value={nameDraft}
-                    onChange={(e) => setNameDraft(e.target.value)}
-                    maxLength={24}
-                    placeholder="Your Spar nickname"
-                    className="h-9 rounded-xl text-sm font-semibold sm:w-48"
-                    autoFocus
-                  />
-                  <Button type="submit" size="sm" className="h-9 rounded-xl text-xs font-bold">
-                    Save
-                  </Button>
-                  <Button type="button" variant="ghost" size="sm" onClick={() => setEditingName(false)} className="h-9 rounded-xl text-xs">
-                    Cancel
-                  </Button>
-                </form>
-              ) : (
-                <div className="flex min-w-0 items-center gap-2.5">
-                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-sm font-black text-primary">
-                    {(playerName[0] || "P").toUpperCase()}
-                  </div>
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5">
-                      <span className="truncate text-sm font-bold text-foreground">{playerName}</span>
-                      <button
-                        type="button"
-                        onClick={() => setEditingName(true)}
-                        aria-label="Edit nickname"
-                        className="rounded-md p-1 text-muted-foreground hover:bg-secondary hover:text-foreground"
-                      >
-                        <Pencil className="h-3 w-3" />
-                      </button>
+            {/* Player Identity, Win Level & Progress Strip */}
+            <section className="space-y-3 rounded-2xl border border-border bg-card px-4 py-3.5 shadow-soft">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                {editingName ? (
+                  <form onSubmit={handleSaveNickname} className="flex w-full items-center gap-2 sm:w-auto">
+                    <Input
+                      value={nameDraft}
+                      onChange={(e) => setNameDraft(e.target.value)}
+                      maxLength={24}
+                      placeholder="Your Spar nickname"
+                      className="h-9 rounded-xl text-sm font-semibold sm:w-48"
+                      autoFocus
+                    />
+                    <Button type="submit" size="sm" className="h-9 rounded-xl text-xs font-bold">
+                      Save
+                    </Button>
+                    <Button type="button" variant="ghost" size="sm" onClick={() => setEditingName(false)} className="h-9 rounded-xl text-xs">
+                      Cancel
+                    </Button>
+                  </form>
+                ) : (
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-sm font-black text-primary">
+                      {(playerName[0] || "P").toUpperCase()}
                     </div>
-                    <p className="text-[11px] text-muted-foreground">
-                      <span className={cn("font-bold", myTier.colorClass)}>{myTier.label}</span> ·{" "}
-                      <span className="font-semibold tabular-nums text-foreground">{myStats?.rating ?? 1000} Rating</span> ·{" "}
-                      <span className="tabular-nums">
-                        {myStats ? `${myStats.wins}W–${myStats.losses}L` : `${matchRecord.wins}W–${matchRecord.losses}L`}
-                      </span>
-                    </p>
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="truncate text-sm font-bold text-foreground">{playerName}</span>
+                        <span
+                          className={cn(
+                            "inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-extrabold",
+                            myLevelStyle.badge,
+                          )}
+                        >
+                          Lv.{myLevelInfo.current.level_number} {myLevelInfo.current.name}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setEditingName(true)}
+                          aria-label="Edit nickname"
+                          className="rounded-md p-1 text-muted-foreground hover:bg-secondary hover:text-foreground"
+                        >
+                          <Pencil className="h-3 w-3" />
+                        </button>
+                      </div>
+                      <p className="text-[11px] text-muted-foreground">
+                        <span className="font-extrabold tabular-nums text-foreground">
+                          {myWins} {myWins === 1 ? "Win" : "Wins"}
+                        </span>{" "}
+                        ·{" "}
+                        <span className="tabular-nums">
+                          {myStats ? `${myStats.wins}W–${myStats.losses}L` : `${matchRecord.wins}W–${matchRecord.losses}L`}
+                        </span>
+                        {myStats && myStats.win_streak >= 2 && (
+                          <>
+                            {" "}·{" "}
+                            <span className="font-bold text-amber-500">🔥 {myStats.win_streak} streak</span>
+                          </>
+                        )}
+                      </p>
+                    </div>
                   </div>
-                </div>
-              )}
+                )}
 
-              <div className="flex items-center gap-1.5 text-[11px] font-semibold text-muted-foreground">
-                <Trophy className="h-3.5 w-3.5 text-amber-500" />
-                <span>Win cash & data prizes in Tournaments</span>
+                <div className="flex items-center gap-1.5 text-[11px] font-semibold text-muted-foreground">
+                  <Trophy className="h-3.5 w-3.5 text-amber-500" />
+                  <span>Win matches to unlock higher challenges</span>
+                </div>
+              </div>
+
+              {/* Progress to Next Win Level */}
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-[11px] font-semibold">
+                  <span className="text-muted-foreground">
+                    {myLevelInfo.next ? (
+                      <>
+                        <strong className="text-foreground">{myLevelInfo.winsToNext}</strong> more{" "}
+                        {myLevelInfo.winsToNext === 1 ? "win" : "wins"} to unlock{" "}
+                        <span className={cn("font-bold", getLevelColorClasses(myLevelInfo.next.badge_color).text)}>
+                          Lv.{myLevelInfo.next.level_number} {myLevelInfo.next.name}
+                        </span>
+                      </>
+                    ) : (
+                      <span className="font-bold text-amber-500">
+                        Max Level Reached · All Challenges Unlocked! 🏆
+                      </span>
+                    )}
+                  </span>
+                  <span className="font-mono text-[10px] font-bold tabular-nums text-muted-foreground">
+                    {myLevelInfo.next ? `${myWins} / ${myLevelInfo.next.min_wins} wins` : `${myWins} wins`}
+                  </span>
+                </div>
+                <div className="h-2 w-full overflow-hidden rounded-full bg-secondary">
+                  <div
+                    className={cn("h-full rounded-full transition-all duration-300", myLevelStyle.bar)}
+                    style={{ width: `${myLevelInfo.progressPct}%` }}
+                  />
+                </div>
               </div>
             </section>
 
@@ -2115,11 +2196,13 @@ export default function SparGamePage() {
               </section>
             )}
 
-            {/* Tab 4: Tournaments */}
+            {/* Tab 4: Tournaments & Challenges */}
             {activeTab === "tournaments" && (
               <SparTournamentsPanel
                 playerKey={identity.playerKey}
                 playerName={playerName}
+                playerWins={myWins}
+                levels={sparLevels}
                 defaultPhone={profile?.phone}
                 onJoinMatchRoom={handleJoinTournamentMatch}
                 onWatchRoom={handleWatchRoom}
@@ -2134,6 +2217,7 @@ export default function SparGamePage() {
               <SparLeaderboardCard
                 entries={leaderboard}
                 myPlayerKey={identity.playerKey}
+                levels={sparLevels}
                 loading={leaderboardLoading}
                 error={leaderboardError}
                 onRefresh={() => void refreshLeaderboard()}
@@ -2147,6 +2231,7 @@ export default function SparGamePage() {
               <SparLeaderboardCard
                 entries={leaderboard}
                 myPlayerKey={identity.playerKey}
+                levels={sparLevels}
                 loading={leaderboardLoading}
                 error={leaderboardError}
                 onRefresh={() => void refreshLeaderboard()}
@@ -2177,8 +2262,17 @@ export default function SparGamePage() {
             </DialogDescription>
           </DialogHeader>
           <p className="text-sm text-muted-foreground">
-            Your rating: <strong className="text-foreground">{myStats?.rating ?? 1000}</strong> ({myTier.label}) ·{" "}
+            Your Level:{" "}
+            <strong className={cn("font-extrabold", myLevelStyle.text)}>
+              Lv.{myLevelInfo.current.level_number} {myLevelInfo.current.name}
+            </strong>{" "}
+            ·{" "}
             {myStats ? `${myStats.wins} won · ${myStats.losses} lost` : `${matchRecord.wins} won · ${matchRecord.losses} lost`}
+            {myLevelInfo.next && (
+              <span className="ml-1 text-xs">
+                ({myLevelInfo.winsToNext} more {myLevelInfo.winsToNext === 1 ? "win" : "wins"} to {myLevelInfo.next.name})
+              </span>
+            )}
           </p>
           <DialogFooter className="gap-2">
             <Button variant="outline" onClick={() => void handleLeaveActiveMatch()}>

@@ -190,12 +190,13 @@ export function markMultiplayerHandDealt(canonicalState: SparGameState): SparGam
 
 const rpc = supabase.rpc.bind(supabase) as (fn: string, params?: Record<string, unknown>) => Promise<{ data: any; error: any }>;
 
-export async function fetchSparLeaderboard(limit = 15): Promise<SparLeaderboardEntry[]> {
+export async function fetchSparLeaderboard(limit = 20): Promise<SparLeaderboardEntry[]> {
   const { data, error } = await (supabase.from as any)("spar_players")
     .select("*")
     .gt("games_played", 0)
-    .order("rating", { ascending: false })
     .order("wins", { ascending: false })
+    .order("win_streak", { ascending: false })
+    .order("rating", { ascending: false })
     .limit(limit);
   if (error) throw error;
   return (data ?? []) as SparLeaderboardEntry[];

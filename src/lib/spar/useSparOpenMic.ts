@@ -11,13 +11,16 @@ export interface OpenMicPeer {
 const ICE_SERVERS: RTCIceServer[] = [
   { urls: "stun:stun.l.google.com:19302" },
   { urls: "stun:stun1.l.google.com:19302" },
+  { urls: "stun:stun2.l.google.com:19302" },
+  { urls: "stun:stun.cloudflare.com:3478" },
 ];
 
 /**
  * Live real-time Open Mic audio room for a Spar table (players + spectators).
  * Uses peer-to-peer WebRTC audio tracks signaled over Supabase Realtime Broadcast.
- * Anyone in the room automatically receives live audio from active speakers;
- * toggling Open Mic starts capturing & streaming local microphone audio with a live volume meter.
+ * - Queues early ICE candidates until setRemoteDescription completes.
+ * - Attaches hidden <audio> elements to document.body and unlocks autoplay on user interaction.
+ * - Preserves live connections when one side mutes while the other side is still speaking.
  */
 export function useSparOpenMic({
   roomId,
@@ -35,11 +38,14 @@ export function useSparOpenMic({
   const [micLevel, setMicLevel] = useState(0);
   const [micError, setMicError] = useState<string | null>(null);
   const [liveSpeakers, setLiveSpeakers] = useState<OpenMicPeer[]>([]);
+  const [connectedPeers, setConnectedPeers] = useState(0);
+  const [audioBlocked, setAudioBlocked] = useState(false);
 
   const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
   const pcsRef = useRef<Map<string, RTCPeerConnection>>(new Map());
   const audioElsRef = useRef<Map<string, HTMLAudioElement>>(new Map());
+  const pendingIceRef = useRef<Map<string, RTCIceCandidateInit[]>>(new Map());
   const micActiveRef = useRef(false);
   const speakerMutedRef = useRef(speakerMuted);
   const analyserIntervalRef = useRef<number | null>(null);
@@ -49,12 +55,55 @@ export function useSparOpenMic({
   micActiveRef.current = micActive;
   speakerMutedRef.current = speakerMuted;
 
+  const recomputeConnectedPeers = useCallback(() => {
+    let count = 0;
+    pcsRef.current.forEach((pc) => {
+      if (
+        pc.connectionState === "connected" ||
+        pc.iceConnectionState === "connected" ||
+        pc.iceConnectionState === "completed"
+      ) {
+        count++;
+      }
+    });
+    setConnectedPeers(count);
+  }, []);
+
+  const resumeBlockedAudio = useCallback(() => {
+    let stillBlocked = false;
+    audioElsRef.current.forEach((el) => {
+      el.muted = speakerMutedRef.current;
+      if (el.paused && el.srcObject) {
+        void el.play().catch(() => {
+          stillBlocked = true;
+          setAudioBlocked(true);
+        });
+      }
+    });
+    if (!stillBlocked) setAudioBlocked(false);
+  }, []);
+
   // Apply mute state to all active remote audio elements
   useEffect(() => {
     audioElsRef.current.forEach((el) => {
       el.muted = speakerMuted;
+      if (!speakerMuted && el.paused && el.srcObject) {
+        void el.play().catch(() => setAudioBlocked(true));
+      }
     });
   }, [speakerMuted]);
+
+  // Unlock browser autoplay policy on the user's next tap/click anywhere in the page
+  useEffect(() => {
+    if (!roomId) return;
+    const onInteract = () => resumeBlockedAudio();
+    window.addEventListener("pointerdown", onInteract, { passive: true });
+    window.addEventListener("keydown", onInteract, { passive: true });
+    return () => {
+      window.removeEventListener("pointerdown", onInteract);
+      window.removeEventListener("keydown", onInteract);
+    };
+  }, [resumeBlockedAudio, roomId]);
 
   const sendSignal = useCallback(
     (event: string, payload: Record<string, unknown>) => {
@@ -75,27 +124,46 @@ export function useSparOpenMic({
     [playerKey, playerName],
   );
 
-  const closePeer = useCallback((remoteKey: string) => {
-    const pc = pcsRef.current.get(remoteKey);
-    if (pc) {
+  const flushPendingIce = useCallback(async (remoteKey: string, pc: RTCPeerConnection) => {
+    const queued = pendingIceRef.current.get(remoteKey);
+    if (!queued || queued.length === 0) return;
+    pendingIceRef.current.delete(remoteKey);
+    for (const candidate of queued) {
       try {
-        pc.close();
+        await pc.addIceCandidate(new RTCIceCandidate(candidate));
       } catch {
-        // Ignore
+        // Ignore stale candidate
       }
-      pcsRef.current.delete(remoteKey);
-    }
-    const audioEl = audioElsRef.current.get(remoteKey);
-    if (audioEl) {
-      try {
-        audioEl.pause();
-        audioEl.srcObject = null;
-      } catch {
-        // Ignore
-      }
-      audioElsRef.current.delete(remoteKey);
     }
   }, []);
+
+  const closePeer = useCallback(
+    (remoteKey: string) => {
+      pendingIceRef.current.delete(remoteKey);
+      const pc = pcsRef.current.get(remoteKey);
+      if (pc) {
+        try {
+          pc.close();
+        } catch {
+          // Ignore
+        }
+        pcsRef.current.delete(remoteKey);
+      }
+      const audioEl = audioElsRef.current.get(remoteKey);
+      if (audioEl) {
+        try {
+          audioEl.pause();
+          audioEl.srcObject = null;
+          audioEl.remove();
+        } catch {
+          // Ignore
+        }
+        audioElsRef.current.delete(remoteKey);
+      }
+      recomputeConnectedPeers();
+    },
+    [recomputeConnectedPeers],
+  );
 
   const getOrCreatePeer = useCallback(
     (remoteKey: string): RTCPeerConnection => {
@@ -128,16 +196,28 @@ export function useSparOpenMic({
           audioEl = document.createElement("audio");
           audioEl.autoplay = true;
           audioEl.setAttribute("playsinline", "true");
+          audioEl.style.display = "none";
+          audioEl.dataset.sparVoicePeer = remoteKey;
+          document.body.appendChild(audioEl);
           audioElsRef.current.set(remoteKey, audioEl);
         }
         audioEl.muted = speakerMutedRef.current;
         audioEl.srcObject = stream;
-        void audioEl.play().catch(() => {
-          // Browser autoplay policy may wait for next click; playback resumes on interaction
-        });
+        void audioEl
+          .play()
+          .then(() => setAudioBlocked(false))
+          .catch(() => setAudioBlocked(true));
+      };
+
+      pc.oniceconnectionstatechange = () => {
+        recomputeConnectedPeers();
+        if (pc.iceConnectionState === "failed") {
+          closePeer(remoteKey);
+        }
       };
 
       pc.onconnectionstatechange = () => {
+        recomputeConnectedPeers();
         if (pc.connectionState === "failed" || pc.connectionState === "closed") {
           closePeer(remoteKey);
         }
@@ -145,7 +225,7 @@ export function useSparOpenMic({
 
       return pc;
     },
-    [closePeer, sendSignal],
+    [closePeer, recomputeConnectedPeers, sendSignal],
   );
 
   const createAndSendOffer = useCallback(
@@ -180,7 +260,7 @@ export function useSparOpenMic({
       localStreamRef.current.getTracks().forEach((t) => t.stop());
       localStreamRef.current = null;
     }
-    // Remove outgoing tracks from existing peers so we stay connected as listener
+    // Remove outgoing tracks from existing peers so we stay connected as listener to remote speakers
     pcsRef.current.forEach((pc) => {
       pc.getSenders().forEach((sender) => {
         if (sender.track) {
@@ -202,6 +282,7 @@ export function useSparOpenMic({
   const startOpenMic = useCallback(async () => {
     if (!roomId || micActiveRef.current || connecting) return;
     setMicError(null);
+    resumeBlockedAudio();
 
     if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia || typeof RTCPeerConnection === "undefined") {
       setMicError("Live Open Mic is not supported in this browser.");
@@ -232,6 +313,7 @@ export function useSparOpenMic({
         const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
         if (AudioCtx) {
           const ctx = new AudioCtx();
+          if (ctx.state === "suspended") void ctx.resume().catch(() => {});
           audioCtxRef.current = ctx;
           const src = ctx.createMediaStreamSource(stream);
           const analyser = ctx.createAnalyser();
@@ -291,7 +373,7 @@ export function useSparOpenMic({
           : err?.message || "Could not access microphone.",
       );
     }
-  }, [connecting, createAndSendOffer, playerKey, playerName, roomId, sendSignal]);
+  }, [connecting, createAndSendOffer, playerKey, playerName, resumeBlockedAudio, roomId, sendSignal]);
 
   const toggleOpenMic = useCallback(() => {
     if (micActiveRef.current) {
@@ -351,7 +433,9 @@ export function useSparOpenMic({
             const others = prev.filter((p) => p.playerKey !== from);
             return micOn ? [...others, { playerKey: from, playerName: name, micOn: true, speaking }] : others;
           });
-          if (!micOn) {
+          // Only tear down the peer connection if NEITHER side is streaming anymore.
+          // If our own mic is still active, keep the peer alive so the remote user still hears us!
+          if (!micOn && !micActiveRef.current) {
             closePeer(from);
           }
         })
@@ -367,6 +451,8 @@ export function useSparOpenMic({
               await pc.setLocalDescription({ type: "rollback" });
             }
             await pc.setRemoteDescription(new RTCSessionDescription(payload.sdp));
+            await flushPendingIce(from, pc);
+
             // Ensure local audio tracks are attached if our mic is active so the answer carries our audio too
             if (localStreamRef.current) {
               const sentIds = new Set(pc.getSenders().map((s) => s.track?.id).filter(Boolean));
@@ -395,6 +481,7 @@ export function useSparOpenMic({
             const pc = pcsRef.current.get(from);
             if (pc && pc.signalingState === "have-local-offer") {
               await pc.setRemoteDescription(new RTCSessionDescription(payload.sdp));
+              await flushPendingIce(from, pc);
             }
           } catch {
             // Ignore SDP race
@@ -404,13 +491,18 @@ export function useSparOpenMic({
           const from = String(payload?.from || "");
           const to = String(payload?.to || "");
           if (!from || from === playerKey || to !== playerKey || !payload?.candidate) return;
-          try {
-            const pc = pcsRef.current.get(from);
-            if (pc && pc.remoteDescription) {
+          const pc = pcsRef.current.get(from);
+          if (pc && pc.remoteDescription) {
+            try {
               await pc.addIceCandidate(new RTCIceCandidate(payload.candidate));
+            } catch {
+              // Ignore invalid/late ICE candidate
             }
-          } catch {
-            // Ignore early ICE candidate
+          } else {
+            // Queue early ICE candidates until setRemoteDescription finishes!
+            const list = pendingIceRef.current.get(from) ?? [];
+            list.push(payload.candidate);
+            pendingIceRef.current.set(from, list.slice(-30));
           }
         })
         .subscribe((status) => {
@@ -425,9 +517,11 @@ export function useSparOpenMic({
 
     const activePcs = pcsRef.current;
     const activeAudio = audioElsRef.current;
+    const activePendingIce = pendingIceRef.current;
 
     return () => {
       stopOpenMic();
+      activePendingIce.clear();
       activePcs.forEach((pc) => {
         try {
           pc.close();
@@ -440,12 +534,15 @@ export function useSparOpenMic({
         try {
           el.pause();
           el.srcObject = null;
+          el.remove();
         } catch {
           // Ignore
         }
       });
       activeAudio.clear();
       setLiveSpeakers([]);
+      setConnectedPeers(0);
+      setAudioBlocked(false);
       try {
         if (channel) supabase.removeChannel(channel);
       } catch {
@@ -453,7 +550,7 @@ export function useSparOpenMic({
       }
       channelRef.current = null;
     };
-  }, [closePeer, createAndSendOffer, getOrCreatePeer, playerKey, roomId, sendSignal, stopOpenMic]);
+  }, [closePeer, createAndSendOffer, flushPendingIce, getOrCreatePeer, playerKey, roomId, sendSignal, stopOpenMic]);
 
   return {
     micActive,
@@ -461,6 +558,9 @@ export function useSparOpenMic({
     micLevel,
     micError,
     liveSpeakers,
+    connectedPeers,
+    audioBlocked,
+    resumeBlockedAudio,
     toggleOpenMic,
     stopOpenMic,
   };

@@ -34,6 +34,9 @@ export function SparTableChat({
     micLevel: number;
     micError: string | null;
     liveSpeakers: OpenMicPeer[];
+    connectedPeers?: number;
+    audioBlocked?: boolean;
+    resumeBlockedAudio?: () => void;
     toggleOpenMic: () => void;
   };
   className?: string;
@@ -328,8 +331,8 @@ export function SparTableChat({
         </div>
       </div>
 
-      {/* Live Open Mic Active Strip (shows live level meter + active speakers) */}
-      {openMic && (openMic.micActive || openMic.liveSpeakers.length > 0 || openMic.micError) && (
+      {/* Live Open Mic Active Strip (shows live level meter, active speakers & audio-unlock button) */}
+      {openMic && (openMic.micActive || openMic.liveSpeakers.length > 0 || openMic.micError || openMic.audioBlocked) && (
         <div className="border-b border-border bg-emerald-500/10 px-3 py-2 text-[11px]">
           {openMic.micError ? (
             <p className="font-semibold text-rose-600 dark:text-rose-400">{openMic.micError}</p>
@@ -351,21 +354,37 @@ export function SparTableChat({
                     {sp.playerName}
                   </span>
                 ))}
+                {(openMic.connectedPeers ?? 0) > 0 && (
+                  <span className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
+                    · Live ({openMic.connectedPeers} connected)
+                  </span>
+                )}
               </div>
-              {openMic.micActive && (
-                <div className="flex items-end gap-0.5" aria-label="Live microphone level">
-                  {[0.25, 0.5, 0.75, 1].map((bar, i) => (
-                    <span
-                      key={i}
-                      className={cn(
-                        "w-1 rounded-full transition-all duration-100",
-                        openMic.micLevel >= bar * 0.6 ? "bg-emerald-500" : "bg-emerald-500/25",
-                      )}
-                      style={{ height: `${6 + i * 3}px` }}
-                    />
-                  ))}
-                </div>
-              )}
+              <div className="flex items-center gap-2">
+                {openMic.audioBlocked && openMic.resumeBlockedAudio && (
+                  <button
+                    type="button"
+                    onClick={openMic.resumeBlockedAudio}
+                    className="inline-flex items-center gap-1 rounded-full bg-amber-400 px-2.5 py-0.5 text-[10px] font-extrabold text-slate-950 shadow-sm hover:bg-amber-300"
+                  >
+                    <Volume2 className="h-3 w-3" /> Tap to hear
+                  </button>
+                )}
+                {openMic.micActive && (
+                  <div className="flex items-end gap-0.5" aria-label="Live microphone level">
+                    {[0.25, 0.5, 0.75, 1].map((bar, i) => (
+                      <span
+                        key={i}
+                        className={cn(
+                          "w-1 rounded-full transition-all duration-100",
+                          openMic.micLevel >= bar * 0.6 ? "bg-emerald-500" : "bg-emerald-500/25",
+                        )}
+                        style={{ height: `${6 + i * 3}px` }}
+                      />
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
           )}
         </div>

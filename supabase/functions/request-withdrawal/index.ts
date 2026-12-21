@@ -14,12 +14,18 @@ Deno.serve(async (req) => {
   const authHeader = req.headers.get("Authorization");
   if (!authHeader) return json({ error: "Unauthorized" }, 401);
 
-  const body = await req.json();
+  let body: any = {};
+  try {
+    body = await req.json();
+  } catch {
+    return json({ ok: false, error: "Invalid JSON payload" }, 200);
+  }
+
   const amount = Number(body?.amount);
   const momo_number = String(body?.momo_number ?? "").trim();
   const momo_name = String(body?.momo_name ?? "").trim();
   const momo_network = String(body?.momo_network ?? "").trim();
-  if (!amount || amount <= 0 || !momo_number || !momo_name || !momo_network) {
+  if (!Number.isFinite(amount) || amount <= 0 || !momo_number || !momo_name || !momo_network) {
     return json({ ok: false, error: "Please fill in all fields (amount, network, number, and account name)" }, 200);
   }
 
@@ -35,43 +41,18 @@ Deno.serve(async (req) => {
 
   const admin = createClient(supabaseUrl, serviceKey);
 
-  const { data: balance } = await admin.rpc("get_wallet_balance", { _user_id: ud.user.id });
-  const currentBal = Number(balance ?? 0);
-  const { data: minRow } = await admin.from("app_settings").select("value").eq("key", "min_withdrawal").maybeSingle();
-  const minWithdrawal = Number(minRow?.value ?? 50);
-
-  if (currentBal < minWithdrawal) {
-    return json({ ok: false, error: `Minimum balance required for withdrawal is GH₵ ${minWithdrawal.toFixed(2)}. Your current balance is GH₵ ${currentBal.toFixed(2)}.` }, 200);
-  }
-  if (amount > currentBal) {
-    return json({ ok: false, error: `Withdrawal amount (GH₵ ${amount.toFixed(2)}) exceeds your available balance (GH₵ ${currentBal.toFixed(2)}).` }, 200);
-  }
-  if (amount < minWithdrawal) {
-    return json({ ok: false, error: `Minimum withdrawal amount is GH₵ ${minWithdrawal.toFixed(2)}.` }, 200);
-  }
-
-  const { data: w, error: wErr } = await admin
-    .from("withdrawals")
-    .insert({
-      user_id: ud.user.id,
-      amount,
-      momo_number,
-      momo_name,
-      momo_network,
-      status: "pending",
-    })
-    .select("*")
-    .single();
-  if (wErr) return json({ ok: false, error: wErr.message }, 200);
-
-  // Lock funds via pending withdrawal tx
-  await admin.from("wallet_transactions").insert({
-    user_id: ud.user.id,
-    type: "withdrawal",
-    amount,
-    status: "pending",
-    description: `Withdrawal request to ${momo_network} ${momo_number}`,
+  // Concurrency-safe atomic withdrawal creation + linked ledger lock (related_withdrawal_id)
+  const { data: withdrawal, error: rpcErr } = await admin.rpc("create_withdrawal_request", {
+    p_user_id: ud.user.id,
+    p_amount: amount,
+    p_momo_number: momo_number,
+    p_momo_name: momo_name,
+    p_momo_network: momo_network,
   });
 
-  return json({ ok: true, withdrawal: w });
+  if (rpcErr) {
+    return json({ ok: false, error: rpcErr.message || "Could not create withdrawal request." }, 200);
+  }
+
+  return json({ ok: true, withdrawal });
 });

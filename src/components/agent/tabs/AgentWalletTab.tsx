@@ -35,7 +35,7 @@ export function AgentWalletTab({ userId }: { userId: string }) {
           .limit(200),
         supabase
           .from("withdrawals")
-          .select("id, amount, momo_number, momo_name, momo_network, status, created_at")
+          .select("id, amount, momo_number, momo_name, momo_network, status, admin_note, created_at")
           .eq("user_id", userId)
           .order("created_at", { ascending: false })
           .limit(500),
@@ -305,18 +305,44 @@ export function AgentWalletTab({ userId }: { userId: string }) {
             <h3 className="text-base font-bold text-foreground">Withdrawal History</h3>
           </div>
           <div className="space-y-2 p-5 md:p-6">
-            {(walletData?.withdrawals as any[]).map((w) => (
-              <div key={w.id} className="flex items-center justify-between rounded-xl border border-border/60 bg-secondary/20 p-4 hover:bg-secondary/40 transition-colors">
-                <div>
-                  <p className="font-bold text-foreground">{formatGHS(w.amount)}</p>
-                  <p className="text-xs text-muted-foreground">{w.momo_network} · {w.momo_number} · {w.momo_name}</p>
+            {(walletData?.withdrawals as any[]).map((w) => {
+              const isReturned = w.status === "reversed" || w.status === "rejected";
+              return (
+                <div
+                  key={w.id}
+                  className={cn(
+                    "flex flex-col gap-2 rounded-xl border p-4 transition-colors",
+                    isReturned
+                      ? "border-purple-500/25 bg-purple-500/[0.04]"
+                      : "border-border/60 bg-secondary/20 hover:bg-secondary/40",
+                  )}
+                >
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="font-bold text-foreground">{formatGHS(w.amount)}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {w.momo_network} · {w.momo_number} · {w.momo_name}
+                      </p>
+                    </div>
+                    <div className="shrink-0 text-right">
+                      <StatusBadge status={w.status} />
+                      <p className="mt-1.5 text-xs text-muted-foreground">{timeAgo(w.created_at)}</p>
+                    </div>
+                  </div>
+                  {(isReturned || w.admin_note) && (
+                    <div className="rounded-lg border border-border/50 bg-background/70 px-3 py-2 text-xs text-muted-foreground">
+                      <span className="font-semibold text-foreground">
+                        {isReturned ? "Returned to wallet" : "Admin note"}
+                        {w.admin_note ? ": " : ""}
+                      </span>
+                      {w.admin_note
+                        ? w.admin_note
+                        : "The locked funds have been restored to your available wallet balance."}
+                    </div>
+                  )}
                 </div>
-                <div className="text-right">
-                  <StatusBadge status={w.status} />
-                  <p className="mt-1.5 text-xs text-muted-foreground">{timeAgo(w.created_at)}</p>
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}

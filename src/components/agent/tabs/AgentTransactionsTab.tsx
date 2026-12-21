@@ -14,6 +14,7 @@ export function StatusBadge({ status }: { status: string }) {
     processing: { bg: "bg-sky-500/10   text-sky-600   border-sky-500/20   dark:text-sky-400",    dot: "bg-sky-500",    label: "Processing" },
     failed:     { bg: "bg-rose-500/10  text-rose-600  border-rose-500/20  dark:text-rose-400",   dot: "bg-rose-500",   label: "Failed"     },
     rejected:   { bg: "bg-rose-500/10  text-rose-600  border-rose-500/20  dark:text-rose-400",   dot: "bg-rose-500",   label: "Rejected"   },
+    reversed:   { bg: "bg-purple-500/10 text-purple-600 border-purple-500/20 dark:text-purple-400", dot: "bg-purple-500", label: "Reversed" },
   };
   const cfg = map[status] ?? { bg: "bg-muted text-muted-foreground border-border", dot: "bg-muted-foreground", label: status };
   return (

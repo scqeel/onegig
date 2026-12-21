@@ -1,179 +1,111 @@
-import { useState, useEffect } from "react";
-import { RefreshCw, AlertTriangle, CheckCircle2, ShieldCheck, Zap } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
+import { RefreshCw } from "lucide-react";
 import { formatGHS } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import {
+  LOW_PROVIDER_BALANCE_THRESHOLD,
+  useProviderBalances,
+  type ProviderBalanceSnapshot,
+} from "@/hooks/useAdminTelemetry";
 
-interface ProviderBalanceState {
-  datahubBalance: number | null;
-  swiftdataBalance: number | null;
-  activeProvider: string;
-  loading: boolean;
-  error: string | null;
+function describeBalance(providerSnapshot: ProviderBalanceSnapshot, isInitialLoad: boolean): string {
+  if (isInitialLoad) return "Checking…";
+  if (providerSnapshot.balance === null) return "Offline";
+  return formatGHS(providerSnapshot.balance);
 }
 
-export function ProviderBalancePill() {
-  const [state, setState] = useState<ProviderBalanceState>({
-    datahubBalance: null,
-    swiftdataBalance: null,
-    activeProvider: "datahub",
-    loading: true,
-    error: null,
-  });
+function balanceTone(providerSnapshot: ProviderBalanceSnapshot): "healthy" | "low" | "offline" {
+  if (providerSnapshot.balance === null) return "offline";
+  return providerSnapshot.balance < LOW_PROVIDER_BALANCE_THRESHOLD ? "low" : "healthy";
+}
 
-  const fetchBalances = async () => {
-    setState((prev) => ({ ...prev, loading: true, error: null }));
-    try {
-      // 1. Fetch current provider config
-      const { data: configData } = await supabase
-        .from("app_settings")
-        .select("value")
-        .eq("key", "data_providers")
-        .maybeSingle();
+const BALANCE_TONE_DOT: Record<ReturnType<typeof balanceTone>, string> = {
+  healthy: "bg-emerald-500",
+  low: "bg-rose-500 animate-pulse",
+  offline: "bg-muted-foreground/40",
+};
 
-      const config = (configData?.value as any) ?? {};
-      const active = config.active_data || config.active || "datahub";
-      const dhConfig = config.providers?.datahub;
-      const swiftConfig = config.providers?.swiftdata;
+/**
+ * Upstream provider wallet balances.
+ * `layout="inline"` fits the top bar; `layout="stacked"` fits the sidebar footer.
+ */
+export function ProviderBalancePill({ layout = "inline" }: { layout?: "inline" | "stacked" }) {
+  const { data: providerSnapshots = [], isLoading, isFetching, refetch } = useProviderBalances();
 
-      let dhBal: number | null = null;
-      let swiftBal: number | null = null;
+  const placeholderSnapshots: ProviderBalanceSnapshot[] = [
+    { providerKey: "datahub", providerLabel: "DataHub", balance: null, isActive: false },
+    { providerKey: "swiftdata", providerLabel: "SwiftData", balance: null, isActive: false },
+  ];
+  const visibleSnapshots = providerSnapshots.length > 0 ? providerSnapshots : placeholderSnapshots;
 
-      // 2. Query DataHub balance if configured
-      if (dhConfig?.api_key && dhConfig?.base_url) {
-        try {
-          const res = await fetch(`${dhConfig.base_url.replace(/\/$/, "")}/balance`, {
-            headers: {
-              "Authorization": `Bearer ${dhConfig.api_key}`,
-              "X-API-Key": dhConfig.api_key,
-              "Content-Type": "application/json",
-            },
-          });
-          const json = await res.json();
-          if (json?.success) {
-            dhBal = Number(json.data?.balance ?? json.balance ?? 0);
-          }
-        } catch (e) {
-          console.warn("DataHub balance check failed:", e);
-        }
-      }
+  const refreshButton = (
+    <button
+      type="button"
+      onClick={() => refetch()}
+      disabled={isFetching}
+      aria-label="Refresh provider balances"
+      title="Refresh provider balances"
+      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-50"
+    >
+      <RefreshCw className={cn("h-3.5 w-3.5", isFetching && "animate-spin text-primary")} />
+    </button>
+  );
 
-      // 3. Query SwiftData Reseller balance if configured
-      if (swiftConfig?.api_key && swiftConfig?.base_url) {
-        try {
-          const res = await fetch(`${swiftConfig.base_url.replace(/\/$/, "")}/balance`, {
-            headers: {
-              "Authorization": `Bearer ${swiftConfig.api_key}`,
-              "X-API-Key": swiftConfig.api_key,
-              "Content-Type": "application/json",
-            },
-          });
-          const json = await res.json();
-          if (json?.success) {
-            swiftBal = Number(json.balance ?? 0);
-          }
-        } catch (e) {
-          console.warn("SwiftData balance check failed:", e);
-        }
-      }
-
-      setState({
-        datahubBalance: dhBal,
-        swiftdataBalance: swiftBal,
-        activeProvider: active,
-        loading: false,
-        error: null,
-      });
-    } catch (err: any) {
-      console.error("Provider balance fetch error:", err);
-      setState((prev) => ({ ...prev, loading: false, error: err.message }));
-    }
-  };
-
-  useEffect(() => {
-    fetchBalances();
-    // Auto-refresh every 60 seconds
-    const interval = setInterval(fetchBalances, 60000);
-    return () => clearInterval(interval);
-  }, []);
-
-  const isDataHubLow = state.datahubBalance !== null && state.datahubBalance < 100;
-  const isSwiftDataLow = state.swiftdataBalance !== null && state.swiftdataBalance < 100;
+  if (layout === "stacked") {
+    return (
+      <div className="rounded-xl border border-border bg-secondary/40 p-3">
+        <div className="mb-2 flex items-center justify-between">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Provider wallets</span>
+          {refreshButton}
+        </div>
+        <ul className="space-y-1.5">
+          {visibleSnapshots.map((providerSnapshot) => (
+            <li key={providerSnapshot.providerKey} className="flex items-center justify-between gap-2 text-xs">
+              <span className="flex min-w-0 items-center gap-2">
+                <span className={cn("h-1.5 w-1.5 shrink-0 rounded-full", BALANCE_TONE_DOT[balanceTone(providerSnapshot)])} />
+                <span className="truncate font-medium text-foreground">{providerSnapshot.providerLabel}</span>
+                {providerSnapshot.isActive && (
+                  <span className="rounded bg-primary/15 px-1 py-px text-[9px] font-bold uppercase text-primary">Live</span>
+                )}
+              </span>
+              <span
+                className={cn(
+                  "shrink-0 font-semibold tabular-nums",
+                  balanceTone(providerSnapshot) === "low" ? "text-rose-500" : "text-muted-foreground",
+                )}
+              >
+                {describeBalance(providerSnapshot, isLoading)}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    );
+  }
 
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      {/* DataHub Balance Pill */}
-      <div
-        className={cn(
-          "flex items-center gap-2 rounded-xl border px-3 py-1.5 text-xs font-medium shadow-sm transition-all",
-          isDataHubLow
-            ? "border-destructive/40 bg-destructive/10 text-destructive"
-            : "border-emerald-500/20 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400",
-          state.activeProvider === "datahub" && "ring-1 ring-primary/40"
-        )}
-      >
-        <span
+    <div className="flex items-center gap-1 rounded-xl border border-border bg-card p-1 pl-1.5">
+      {visibleSnapshots.map((providerSnapshot) => (
+        <div
+          key={providerSnapshot.providerKey}
           className={cn(
-            "relative flex h-2 w-2 rounded-full",
-            isDataHubLow ? "bg-destructive animate-ping" : "bg-emerald-500"
+            "flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs",
+            providerSnapshot.isActive && "bg-secondary",
           )}
-        />
-        <span className="font-semibold text-foreground/80">DataHub:</span>
-        <span>
-          {state.loading && state.datahubBalance === null
-            ? "Loading..."
-            : state.datahubBalance !== null
-            ? formatGHS(state.datahubBalance)
-            : "Offline"}
-        </span>
-        {state.activeProvider === "datahub" && (
-          <span className="ml-1 rounded-md bg-primary/20 px-1.5 py-0.5 text-[10px] font-bold text-primary">
-            ACTIVE
+          title={providerSnapshot.isActive ? `${providerSnapshot.providerLabel} is routing orders` : undefined}
+        >
+          <span className={cn("h-1.5 w-1.5 rounded-full", BALANCE_TONE_DOT[balanceTone(providerSnapshot)])} />
+          <span className="font-medium text-muted-foreground">{providerSnapshot.providerLabel}</span>
+          <span
+            className={cn(
+              "font-semibold tabular-nums",
+              balanceTone(providerSnapshot) === "low" ? "text-rose-500" : "text-foreground",
+            )}
+          >
+            {describeBalance(providerSnapshot, isLoading)}
           </span>
-        )}
-      </div>
-
-      {/* SwiftData Balance Pill */}
-      <div
-        className={cn(
-          "flex items-center gap-2 rounded-xl border px-3 py-1.5 text-xs font-medium shadow-sm transition-all",
-          isSwiftDataLow
-            ? "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-400"
-            : "border-sky-500/20 bg-sky-500/10 text-sky-700 dark:text-sky-400",
-          state.activeProvider === "swiftdata" && "ring-1 ring-primary/40"
-        )}
-      >
-        <span
-          className={cn(
-            "relative flex h-2 w-2 rounded-full",
-            isSwiftDataLow ? "bg-amber-500 animate-ping" : "bg-sky-500"
-          )}
-        />
-        <span className="font-semibold text-foreground/80">SwiftData:</span>
-        <span>
-          {state.loading && state.swiftdataBalance === null
-            ? "Loading..."
-            : state.swiftdataBalance !== null
-            ? formatGHS(state.swiftdataBalance)
-            : "Offline"}
-        </span>
-        {state.activeProvider === "swiftdata" && (
-          <span className="ml-1 rounded-md bg-primary/20 px-1.5 py-0.5 text-[10px] font-bold text-primary">
-            ACTIVE
-          </span>
-        )}
-      </div>
-
-      {/* Refresh Trigger */}
-      <button
-        type="button"
-        onClick={fetchBalances}
-        disabled={state.loading}
-        title="Refresh Provider Balances"
-        className="flex h-7 w-7 items-center justify-center rounded-lg border border-border/50 bg-card/60 text-muted-foreground transition-all hover:bg-accent hover:text-foreground disabled:opacity-50"
-      >
-        <RefreshCw className={cn("h-3.5 w-3.5", state.loading && "animate-spin text-primary")} />
-      </button>
+        </div>
+      ))}
+      {refreshButton}
     </div>
   );
 }

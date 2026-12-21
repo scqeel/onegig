@@ -16,11 +16,13 @@ const FEATURES = [
 ];
 
 export function AgentPromoModal() {
-  const { isAgent, loading, user } = useAuth();
+  const { isAgent, isAdmin, loading, user } = useAuth();
   const nav = useNavigate();
   const { pathname } = useLocation();
   // Covers /store/* and /store-auth/*: never recruit an agent's own customers.
   const onAgentStore = pathname.startsWith("/store");
+  // Admins run the platform; recruiting them as agents makes no sense.
+  const isAdminContext = isAdmin || pathname.startsWith("/admin");
   const [open, setOpen] = useState(false);
   const [showCheckout, setShowCheckout] = useState(false);
 
@@ -34,7 +36,7 @@ export function AgentPromoModal() {
     }
   }, [loading, isAgent]);
 
-  if (loading || isAgent || !open || onAgentStore) return null;
+  if (loading || isAgent || isAdminContext || !open || onAgentStore) return null;
 
   const handleClose = () => {
     setOpen(false);

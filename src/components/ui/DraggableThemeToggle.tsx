@@ -66,7 +66,8 @@ export function DraggableThemeToggle() {
   };
 
   // A store can force dark mode, so the visitor's toggle must not compete with it.
-  if (pathname.startsWith("/store/")) return null;
+  // The admin console has its own theme switch in the top bar.
+  if (pathname.startsWith("/store/") || pathname.startsWith("/admin")) return null;
 
   return (
     <button

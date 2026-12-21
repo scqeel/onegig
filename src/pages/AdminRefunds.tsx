@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { DashboardLayout } from "@/components/dashboard/DashboardLayout";
+import { AdminShell } from "@/components/admin/AdminShell";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
@@ -11,15 +11,12 @@ import {
   XCircle,
   Clock,
   AlertCircle,
-  RotateCcw,
   Send,
   Loader2,
   DollarSign,
-  ArrowLeft,
   ShieldAlert,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Link } from "react-router-dom";
 
 export default function AdminRefunds() {
   const { toast } = useToast();
@@ -171,19 +168,15 @@ export default function AdminRefunds() {
   };
 
   return (
-    <DashboardLayout
-      title="Refund & Delivery Control Center"
-      subtitle="Manage failed orders, issue automated wallet refunds, and retry provider dispatches."
-      tools="notifications"
-      sidebarItems={[
-        { label: "Back to Admin", to: "/admin", icon: <ArrowLeft className="h-4 w-4" /> },
-        { label: "Refund Center", to: "/admin/refunds", active: true, icon: <RotateCcw className="h-4 w-4" /> },
-      ]}
-      topActions={
+    <AdminShell
+      sectionTitle="Operations"
+      pageTitle="Refund Center"
+      pageDescription="Manage failed orders, issue wallet refunds, and retry provider dispatches."
+      pageActions={
         <Button
           onClick={() => qc.invalidateQueries({ queryKey: ["admin-refund-orders"] })}
           variant="outline"
-          className="h-10 rounded-xl text-xs font-semibold"
+          className="h-9 rounded-lg text-xs font-semibold"
         >
           <RefreshCcw className="mr-1.5 h-3.5 w-3.5" /> Refresh Queue
         </Button>
@@ -334,6 +327,6 @@ export default function AdminRefunds() {
         )}
       </div>
       </div>
-    </DashboardLayout>
+    </AdminShell>
   );
 }

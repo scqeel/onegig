@@ -143,14 +143,18 @@ export function AdminWithdrawalsTab() {
     }
   };
 
-  const { data: withdrawalRequests, isLoading } = useQuery<WithdrawalRow[]>({
+  const { data: withdrawalRequests, isLoading, isError, error: loadError, refetch } = useQuery<WithdrawalRow[]>({
     queryKey: ["admin-withdrawals"],
     queryFn: async () => {
-      const { data: withdrawals } = await supabase
+      const { data: withdrawals, error: withdrawalsError } = await supabase
         .from("withdrawals")
         .select("id, user_id, amount, momo_name, momo_number, momo_network, status, admin_note, processed_at, created_at")
         .order("created_at", { ascending: false })
         .limit(200);
+
+      if (withdrawalsError) {
+        throw new Error(withdrawalsError.message || "Failed to load withdrawal requests");
+      }
 
       const requesterIds = [...new Set((withdrawals ?? []).map((withdrawal: any) => withdrawal.user_id).filter(Boolean))] as string[];
       let requesterProfiles: Profile[] = [];
@@ -166,11 +170,22 @@ export function AdminWithdrawalsTab() {
       const [walletBalances, auditResponse] = await Promise.all([
         Promise.all(
           requesterIds.map(async (requesterId) => {
-            const { data: walletBalance } = await supabase.rpc("get_wallet_balance", { _user_id: requesterId });
-            return [requesterId, Number(walletBalance ?? 0)] as const;
+            try {
+              const { data: walletBalance } = await supabase.rpc("get_wallet_balance", { _user_id: requesterId });
+              return [requesterId, Number(walletBalance ?? 0)] as const;
+            } catch {
+              return [requesterId, 0] as const;
+            }
           }),
         ),
-        (supabase.rpc as any)("admin_get_commission_audit").catch(() => ({ data: null })),
+        (async () => {
+          try {
+            const res = await (supabase.rpc as any)("admin_get_commission_audit");
+            return res?.error ? { data: null } : res;
+          } catch {
+            return { data: null };
+          }
+        })(),
       ]);
       const walletBalanceById = new Map(walletBalances);
       const auditReport = (auditResponse?.data as CommissionAuditReport | null) ?? null;
@@ -278,6 +293,23 @@ export function AdminWithdrawalsTab() {
   };
 
   if (isLoading) return <AdminListSkeleton rowCount={4} />;
+
+  if (isError) {
+    return (
+      <AdminPanel title="Withdrawal requests">
+        <AdminEmptyState
+          icon={AlertTriangle}
+          title="Could not load withdrawal requests"
+          description={loadError instanceof Error ? loadError.message : "An unexpected error occurred."}
+          action={
+            <Button type="button" size="sm" variant="outline" onClick={() => refetch()}>
+              Try again
+            </Button>
+          }
+        />
+      </AdminPanel>
+    );
+  }
 
   const allRequests = withdrawalRequests ?? [];
   const unpaidRequests = allRequests.filter((w) => w.status === "pending" || w.status === "approved");

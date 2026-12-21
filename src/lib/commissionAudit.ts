@@ -6,6 +6,8 @@ export interface CommissionAuditSummary {
   total_reversed_order_earnings: number;
   total_reversed_duplicate_rows: number;
   negative_balance_agents: number;
+  agents_on_recovery_plan?: number;
+  total_recovery_balance_ghs?: number;
   total_agents_audited: number;
 }
 
@@ -24,6 +26,58 @@ export interface AgentCommissionAuditRow {
   total_deposits: number;
   total_withdrawn: number;
   current_balance: number;
+  recovery_balance?: number;
+  recovery_initial_balance?: number;
+  recovery_rate?: number;
+  total_recovered_ghs?: number;
+}
+
+export interface AgentStatementDuplicateRow {
+  order_ref: string;
+  order_date: string;
+  recipient_phone: string;
+  total_credits_posted: number;
+  credits_kept: number;
+  duplicates_removed: number;
+  kept_ghs: number;
+  removed_ghs: number;
+}
+
+export interface AgentStatementWithdrawalRow {
+  created_at: string;
+  amount: number;
+  momo_network: string;
+  momo_number: string;
+  status: string;
+  admin_note: string;
+}
+
+export interface AgentStatementReport {
+  generated_at: string;
+  profile: {
+    user_id: string;
+    full_name: string;
+    store_name: string;
+    phone: string;
+    current_balance: number;
+    recovery_balance: number;
+    recovery_initial_balance: number;
+    recovery_rate: number;
+  };
+  summary: {
+    valid_earning_count: number;
+    true_earned_ghs: number;
+    duplicate_rows_removed: number;
+    duplicate_ghs_removed: number;
+    failed_rows_removed: number;
+    failed_ghs_removed: number;
+    total_deposits_ghs: number;
+    total_wallet_purchases_ghs: number;
+    total_withdrawals_ghs: number;
+    total_recovered_ghs: number;
+  };
+  duplicate_orders: AgentStatementDuplicateRow[];
+  withdrawals: AgentStatementWithdrawalRow[];
 }
 
 export interface CommissionAuditReport {
@@ -173,4 +227,69 @@ export function buildCommissionAuditCsv(agents: AgentCommissionAuditRow[]): stri
   );
 
   return [header, ...lines].join("\n");
+}
+
+export function buildAgentStatementCsv(statement: AgentStatementReport): string {
+  const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const fmt = (n: number | undefined | null) => Number(n ?? 0).toFixed(2);
+  const p = statement.profile;
+  const s = statement.summary;
+  const ratePct = Math.round(Number(p.recovery_rate ?? 0.2) * 100);
+
+  const lines: string[] = [
+    "ONEGIG AGENT STATEMENT OF ACCOUNT",
+    `Generated At,${esc(statement.generated_at)}`,
+    `Agent Name,${esc(p.full_name)}`,
+    `Store Name,${esc(p.store_name)}`,
+    `Phone,${esc(p.phone)}`,
+    "",
+    "ACCOUNT SUMMARY,AMOUNT (GHS),NOTES",
+    `Withdrawable Wallet Balance,${fmt(p.current_balance)},Available immediately for withdrawal`,
+    `Gradual Recovery Remaining,${fmt(p.recovery_balance)},${esc(`${ratePct}% per delivered sale (${100 - ratePct}% goes straight to wallet)`)}`,
+    `Initial Recovery Balance,${fmt(p.recovery_initial_balance)},Moved from overpaid duplicate credits`,
+    `Recovered So Far,${fmt(s.total_recovered_ghs)},Automatically paid down from new delivered sales`,
+    "",
+    "LEDGER RECONCILIATION,COUNT,AMOUNT (GHS)",
+    `Valid Delivered Order Commissions,${s.valid_earning_count},${fmt(s.true_earned_ghs)}`,
+    `Duplicate Credits Removed (2x/3x bug),${s.duplicate_rows_removed},${fmt(s.duplicate_ghs_removed)}`,
+    `Failed/Refunded Order Credits Removed,${s.failed_rows_removed},${fmt(s.failed_ghs_removed)}`,
+    `Total Wallet Deposits,,${fmt(s.total_deposits_ghs)}`,
+    `Total Wallet Purchases,,${fmt(s.total_wallet_purchases_ghs)}`,
+    `Total MoMo Withdrawals Paid,,${fmt(s.total_withdrawals_ghs)}`,
+    "",
+    "PROOF OF DUPLICATE CREDITS REMOVED (BY ORDER)",
+    "Order Ref,Date,Recipient Phone,Times Credited,Kept (1x),Duplicates Removed,True Profit Kept (GHS),Duplicate Removed (GHS)",
+  ];
+
+  if (statement.duplicate_orders.length === 0) {
+    lines.push("None — no duplicate credits were found on this account.");
+  } else {
+    for (const d of statement.duplicate_orders) {
+      lines.push(
+        [
+          esc(d.order_ref),
+          esc(d.order_date),
+          esc(d.recipient_phone),
+          d.total_credits_posted,
+          d.credits_kept,
+          d.duplicates_removed,
+          fmt(d.kept_ghs),
+          fmt(d.removed_ghs),
+        ].join(","),
+      );
+    }
+  }
+
+  lines.push("", "WITHDRAWAL PAYOUT HISTORY", "Date,Amount (GHS),MoMo Network,MoMo Number,Status,Note");
+  if (statement.withdrawals.length === 0) {
+    lines.push("No withdrawal requests yet.");
+  } else {
+    for (const w of statement.withdrawals) {
+      lines.push(
+        [esc(w.created_at), fmt(w.amount), esc(w.momo_network), esc(w.momo_number), esc(w.status), esc(w.admin_note)].join(","),
+      );
+    }
+  }
+
+  return lines.join("\n");
 }

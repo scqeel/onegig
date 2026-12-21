@@ -4,6 +4,8 @@ import {
   AlertTriangle,
   CheckCircle2,
   Download,
+  FileText,
+  Loader2,
   RefreshCw,
   Scale,
   ShieldAlert,
@@ -13,11 +15,14 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
+import { useToast } from "@/hooks/use-toast";
 import { formatGHS } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import {
+  buildAgentStatementCsv,
   buildCommissionAuditCsv,
   type AgentCommissionAuditRow,
+  type AgentStatementReport,
   type CommissionAuditReport,
 } from "@/lib/commissionAudit";
 import {
@@ -31,7 +36,7 @@ import {
   adminTable,
 } from "@/components/admin/ui/AdminUi";
 
-type AuditFilterMode = "all" | "discrepancy" | "reversed" | "negative";
+type AuditFilterMode = "all" | "recovery" | "discrepancy" | "reversed" | "negative";
 
 /** Variances within a few pesewas are rounding noise, not a real ledger mismatch. */
 const VARIANCE_TOLERANCE_GHS = 0.05;
@@ -41,8 +46,10 @@ function formatSignedGHS(amount: number | string) {
 }
 
 export function AdminCommissionAuditTab() {
+  const { toast } = useToast();
   const [searchText, setSearchText] = useState("");
   const [filterMode, setFilterMode] = useState<AuditFilterMode>("all");
+  const [downloadingUserId, setDownloadingUserId] = useState<string | null>(null);
 
   const { data: auditReport, isLoading, error: auditError, refetch, isFetching } = useQuery<CommissionAuditReport>({
     queryKey: ["admin-commission-audit"],
@@ -57,6 +64,7 @@ export function AdminCommissionAuditTab() {
     const auditedAgents = auditReport?.agents ?? [];
     const normalizedSearch = searchText.trim().toLowerCase();
     return auditedAgents.filter((auditedAgent) => {
+      if (filterMode === "recovery" && Number(auditedAgent.recovery_balance ?? 0) <= 0) return false;
       if (filterMode === "discrepancy" && Math.abs(Number(auditedAgent.variance_ghs)) <= VARIANCE_TOLERANCE_GHS) return false;
       if (filterMode === "reversed" && Number(auditedAgent.reversed_order_earnings) <= 0) return false;
       if (filterMode === "negative" && Number(auditedAgent.current_balance) >= 0) return false;
@@ -79,6 +87,35 @@ export function AdminCommissionAuditTab() {
     downloadLink.download = `onegig-commission-audit-${new Date().toISOString().slice(0, 10)}.csv`;
     downloadLink.click();
     URL.revokeObjectURL(downloadUrl);
+  };
+
+  const downloadAgentStatement = async (agent: AgentCommissionAuditRow) => {
+    setDownloadingUserId(agent.user_id);
+    try {
+      const { data: stmtData, error: stmtErr } = await (supabase.rpc as any)("get_agent_statement", {
+        p_target_user_id: agent.user_id,
+      });
+      if (stmtErr || !stmtData) {
+        throw new Error(stmtErr?.message || "Failed to generate agent statement");
+      }
+      const csv = buildAgentStatementCsv(stmtData as AgentStatementReport);
+      const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      const safeSlug = (agent.store_name || agent.full_name || "agent").replace(/[^a-z0-9]+/gi, "-").toLowerCase();
+      link.href = url;
+      link.download = `onegig-statement-${safeSlug}-${new Date().toISOString().slice(0, 10)}.csv`;
+      link.click();
+      URL.revokeObjectURL(url);
+      toast({
+        title: "Statement downloaded",
+        description: `Ready to share with ${agent.full_name || agent.store_name}.`,
+      });
+    } catch (err: any) {
+      toast({ title: "Could not download statement", description: err.message, variant: "destructive" });
+    } finally {
+      setDownloadingUserId(null);
+    }
   };
 
   const auditSummary = auditReport?.summary;
@@ -174,11 +211,11 @@ export function AdminCommissionAuditTab() {
             hint={`${auditSummary.total_reversed_duplicate_rows} duplicate rows voided`}
           />
           <AdminStatTile
-            label="Negative balances"
-            value={String(auditSummary.negative_balance_agents)}
-            icon={AlertTriangle}
-            tone={auditSummary.negative_balance_agents > 0 ? "danger" : "success"}
-            hint="Agents already over-withdrawn"
+            label="Gradual recovery plan"
+            value={formatGHS(auditSummary.total_recovery_balance_ghs ?? 0)}
+            icon={ShieldCheck}
+            tone={(auditSummary.agents_on_recovery_plan ?? 0) > 0 ? "info" : "success"}
+            hint={`${auditSummary.agents_on_recovery_plan ?? 0} agents on 20% split · ${auditSummary.negative_balance_agents} negative`}
             className="col-span-2 lg:col-span-1"
           />
         </div>
@@ -199,6 +236,7 @@ export function AdminCommissionAuditTab() {
                 onChange={setFilterMode}
                 options={[
                   { value: "all", label: "All" },
+                  { value: "recovery", label: "Recovery Plan" },
                   { value: "discrepancy", label: "Discrepancies" },
                   { value: "reversed", label: "Reversed" },
                   { value: "negative", label: "Negative" },
@@ -222,13 +260,16 @@ export function AdminCommissionAuditTab() {
                     <th className={`${adminTable.headCell} text-right`}>Processing</th>
                     <th className={`${adminTable.headCell} text-right`}>Reversed</th>
                     <th className={`${adminTable.headCell} text-right`}>Withdrawn</th>
+                    <th className={`${adminTable.headCell} text-right`}>Recovery</th>
                     <th className={`${adminTable.headCell} text-right`}>Balance</th>
+                    <th className={`${adminTable.headCell} text-right`}>Statement</th>
                   </tr>
                 </thead>
                 <tbody className={adminTable.body}>
                   {visibleAgents.map((auditedAgent: AgentCommissionAuditRow) => {
                     const hasVariance = Math.abs(Number(auditedAgent.variance_ghs)) > VARIANCE_TOLERANCE_GHS;
                     const hasNegativeBalance = Number(auditedAgent.current_balance) < 0;
+                    const recBalance = Number(auditedAgent.recovery_balance ?? 0);
                     return (
                       <tr key={auditedAgent.agent_id} className={adminTable.row}>
                         <td className={adminTable.cell}>
@@ -258,8 +299,35 @@ export function AdminCommissionAuditTab() {
                           )}
                         </td>
                         <td className={`${adminTable.cell} text-right tabular-nums text-muted-foreground`}>{formatGHS(auditedAgent.total_withdrawn)}</td>
+                        <td className={`${adminTable.cell} text-right tabular-nums`}>
+                          {recBalance > 0 ? (
+                            <AdminBadge tone="info" className="tabular-nums">
+                              {formatGHS(recBalance)}
+                            </AdminBadge>
+                          ) : (
+                            <span className="text-muted-foreground">—</span>
+                          )}
+                        </td>
                         <td className={cn(adminTable.cell, "text-right font-semibold tabular-nums", hasNegativeBalance ? "text-rose-600 dark:text-rose-400" : "text-foreground")}>
                           {formatGHS(auditedAgent.current_balance)}
+                        </td>
+                        <td className={`${adminTable.cell} text-right`}>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={downloadingUserId === auditedAgent.user_id}
+                            onClick={() => void downloadAgentStatement(auditedAgent)}
+                            className="h-8 gap-1 rounded-lg px-2.5 text-xs font-medium"
+                            title="Download order-by-order statement for this agent"
+                          >
+                            {downloadingUserId === auditedAgent.user_id ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <FileText className="h-3.5 w-3.5" />
+                            )}
+                            CSV
+                          </Button>
                         </td>
                       </tr>
                     );

@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, ArrowUpRight, Banknote, CheckCircle2, Clock, Loader2, RotateCcw, ShieldCheck, TrendingUp, Wallet } from "lucide-react";
+import { AlertTriangle, ArrowUpRight, Banknote, CheckCircle2, Clock, Download, Loader2, RotateCcw, ShieldCheck, TrendingUp, Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { WalletManager } from "@/components/agent/WalletManager";
+import { buildAgentStatementCsv, type AgentStatementReport } from "@/lib/commissionAudit";
 import {
   AdminBadge,
   AdminEmptyState,
@@ -30,6 +31,7 @@ export function AgentWalletTab({ userId }: { userId: string }) {
   const [momoName, setMomoName] = useState("");
   const [momoNetwork, setMomoNetwork] = useState("");
   const [busy, setBusy] = useState(false);
+  const [exportingStatement, setExportingStatement] = useState(false);
   const [momoVerifyState, setMomoVerifyState] = useState<
     | { status: "idle" }
     | { status: "verifying" }
@@ -81,8 +83,12 @@ export function AgentWalletTab({ userId }: { userId: string }) {
   const { data: walletData, isLoading } = useQuery({
     queryKey: ["agent-wallet", userId],
     queryFn: async () => {
-      const [balRes, earningsRes, withdrawalsRes, agentRes] = await Promise.all([
+      const [balRes, profileRes, earningsRes, withdrawalsRes, agentRes] = await Promise.all([
         supabase.rpc("get_wallet_balance", { _user_id: userId }),
+        (supabase.from as any)("profiles")
+          .select("recovery_balance, recovery_initial_balance, recovery_rate")
+          .eq("id", userId)
+          .maybeSingle(),
         supabase
           .from("wallet_transactions")
           .select("id, amount, status, description, related_order_id, created_at")
@@ -124,6 +130,9 @@ export function AgentWalletTab({ userId }: { userId: string }) {
 
       return {
         balance,
+        recoveryBalance: Number(profileRes?.data?.recovery_balance ?? 0),
+        recoveryInitialBalance: Number(profileRes?.data?.recovery_initial_balance ?? 0),
+        recoveryRate: Number(profileRes?.data?.recovery_rate ?? 0.2),
         confirmedEarnings,
         pendingProfit,
         pendingOrdersCount,
@@ -133,6 +142,31 @@ export function AgentWalletTab({ userId }: { userId: string }) {
       };
     },
   });
+
+  const downloadMyStatement = async () => {
+    setExportingStatement(true);
+    try {
+      const { data: stmtData, error: stmtErr } = await (supabase.rpc as any)("get_agent_statement", {
+        p_target_user_id: userId,
+      });
+      if (stmtErr || !stmtData) {
+        throw new Error(stmtErr?.message || "Could not generate statement");
+      }
+      const csv = buildAgentStatementCsv(stmtData as AgentStatementReport);
+      const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `onegig-statement-${new Date().toISOString().slice(0, 10)}.csv`;
+      link.click();
+      URL.revokeObjectURL(url);
+      toast({ title: "Statement downloaded", description: "Your full order-by-order profit & payout statement is ready." });
+    } catch (err: any) {
+      toast({ title: "Statement download failed", description: err.message, variant: "destructive" });
+    } finally {
+      setExportingStatement(false);
+    }
+  };
 
   const requestWithdrawal = async () => {
     const amt = Number(amount);
@@ -191,6 +225,11 @@ export function AgentWalletTab({ userId }: { userId: string }) {
   };
 
   const availableBalance = Number(walletData?.balance ?? 0);
+  const recoveryBalance = Number(walletData?.recoveryBalance ?? 0);
+  const recoveryInitial = Math.max(recoveryBalance, Number(walletData?.recoveryInitialBalance ?? 0));
+  const recoveryRatePct = Math.round(Number(walletData?.recoveryRate ?? 0.2) * 100);
+  const recoveredSoFar = Math.max(0, Number((recoveryInitial - recoveryBalance).toFixed(2)));
+  const recoveryProgressPct = recoveryInitial > 0 ? Math.min(100, Math.round((recoveredSoFar / recoveryInitial) * 100)) : 0;
 
   return (
     <div className="space-y-4 md:space-y-5">
@@ -227,6 +266,54 @@ export function AgentWalletTab({ userId }: { userId: string }) {
           hint="Paid and pending cashouts"
         />
       </div>
+
+      {!isLoading && recoveryBalance > 0 && (
+        <div
+          role="status"
+          className="rounded-xl border border-sky-500/30 bg-sky-500/5 p-4"
+        >
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="text-sm font-semibold text-foreground">
+                  Gradual Balance Recovery Plan ({100 - recoveryRatePct}% Wallet · {recoveryRatePct}% Recovery)
+                </p>
+                <AdminBadge tone="info">Remaining: {formatGHS(recoveryBalance)}</AdminBadge>
+              </div>
+              <p className="max-w-2xl text-xs leading-relaxed text-muted-foreground">
+                Your withdrawable wallet was reset to <strong className="text-foreground">GH₵ 0.00</strong> so you earn
+                immediately on every new delivered sale. On each delivered order,{" "}
+                <strong className="text-foreground">{100 - recoveryRatePct}% of profit</strong> goes straight into your
+                withdrawable wallet and <strong className="text-foreground">{recoveryRatePct}%</strong> automatically
+                clears your reconciliation balance from earlier duplicate credits.
+              </p>
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={exportingStatement}
+              onClick={downloadMyStatement}
+              className="h-9 shrink-0 gap-1.5 rounded-lg text-xs font-semibold"
+            >
+              {exportingStatement ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
+              Download Proof Statement
+            </Button>
+          </div>
+          <div className="mt-3 space-y-1">
+            <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+              <span>Recovered {formatGHS(recoveredSoFar)} of {formatGHS(recoveryInitial)}</span>
+              <span className="font-semibold tabular-nums text-foreground">{recoveryProgressPct}% cleared</span>
+            </div>
+            <div className="h-2 w-full overflow-hidden rounded-full bg-secondary">
+              <div
+                className="h-full rounded-full bg-sky-500 transition-all duration-500"
+                style={{ width: `${recoveryProgressPct}%` }}
+              />
+            </div>
+          </div>
+        </div>
+      )}
 
       {!isLoading && availableBalance < 0 && (
         <div
@@ -399,7 +486,25 @@ export function AgentWalletTab({ userId }: { userId: string }) {
       <WalletManager />
 
       {(walletData?.earningRows?.length ?? 0) > 0 && (
-        <AdminPanel divided title="Profit ledger" description="One credit per delivered order. Overrides come from your sub-agents' sales." icon={TrendingUp}>
+        <AdminPanel
+          divided
+          title="Profit ledger"
+          description="One credit per delivered order. Overrides come from your sub-agents' sales."
+          icon={TrendingUp}
+          actions={
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={exportingStatement}
+              onClick={downloadMyStatement}
+              className="h-8 gap-1.5 rounded-lg text-xs font-medium"
+            >
+              {exportingStatement ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
+              Statement (CSV)
+            </Button>
+          }
+        >
           <ul className="max-h-[420px] divide-y divide-border overflow-y-auto">
             {(walletData?.earningRows ?? []).slice(0, LEDGER_ROW_LIMIT).map((ledgerEntry: any) => {
               const isReversed = ledgerEntry.status === "reversed" || ledgerEntry.status === "failed";

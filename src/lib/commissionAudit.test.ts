@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   assessWithdrawalSafety,
+  buildAgentStatementCsv,
   buildCommissionAuditCsv,
   computeTieredCommissionSplit,
 } from "./commissionAudit";
@@ -89,5 +90,60 @@ describe("commissionAudit helpers", () => {
     ]);
     expect(csv).toContain('"Ama ""Fast"" Data"');
     expect(csv).toContain("45.00,45.00,0.00");
+  });
+
+  it("builds a complete Agent Statement of Account CSV with duplicate proof rows and recovery plan", () => {
+    const csv = buildAgentStatementCsv({
+      generated_at: "2026-12-21T17:20:00Z",
+      profile: {
+        user_id: "u1",
+        full_name: "MR SQUASH",
+        store_name: "Squash Data",
+        phone: "+233506651913",
+        current_balance: 0,
+        recovery_balance: 117.45,
+        recovery_initial_balance: 117.45,
+        recovery_rate: 0.2,
+      },
+      summary: {
+        valid_earning_count: 27,
+        true_earned_ghs: 143.55,
+        duplicate_rows_removed: 22,
+        duplicate_ghs_removed: 121,
+        failed_rows_removed: 0,
+        failed_ghs_removed: 0,
+        total_deposits_ghs: 0,
+        total_wallet_purchases_ghs: 0,
+        total_withdrawals_ghs: 261,
+        total_recovered_ghs: 0,
+      },
+      duplicate_orders: [
+        {
+          order_ref: "OG-TEST1234",
+          order_date: "2026-11-15T10:00:00Z",
+          recipient_phone: "0241112222",
+          total_credits_posted: 3,
+          credits_kept: 1,
+          duplicates_removed: 2,
+          kept_ghs: 5.5,
+          removed_ghs: 11,
+        },
+      ],
+      withdrawals: [
+        {
+          created_at: "2026-12-11T10:30:00Z",
+          amount: 84,
+          momo_network: "MTN",
+          momo_number: "0506651913",
+          status: "paid",
+          admin_note: "",
+        },
+      ],
+    });
+    expect(csv).toContain("ONEGIG AGENT STATEMENT OF ACCOUNT");
+    expect(csv).toContain("Gradual Recovery Remaining,117.45");
+    expect(csv).toContain('"OG-TEST1234"');
+    expect(csv).toContain("3,1,2,5.50,11.00");
+    expect(csv).toContain("84.00");
   });
 });

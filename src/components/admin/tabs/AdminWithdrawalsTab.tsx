@@ -548,6 +548,11 @@ export function AdminWithdrawalsTab() {
                           Reverse
                         </Button>
                       )}
+                      {withdrawal.status === "paid" && (
+                        <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/10 px-2 py-1 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+                          <CheckCircle2 className="h-3 w-3" /> Deducted
+                        </span>
+                      )}
                     </div>
                   </div>
                 </li>
@@ -588,17 +593,6 @@ export function AdminWithdrawalsTab() {
               ) : null}
             </DialogDescription>
           </DialogHeader>
-
-          {modal?.mode === "single" && modal.withdrawal.status === "paid" && (
-            <div className="flex items-start gap-2.5 rounded-lg border border-rose-500/35 bg-rose-500/10 p-3 text-xs text-rose-600 dark:text-rose-400">
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-              <p>
-                <strong>Warning:</strong> This withdrawal is already marked <strong>Paid</strong>. Reversing it will
-                re-credit <strong>{formatGHS(modal.withdrawal.amount)}</strong> back into the agent&apos;s wallet. Only
-                continue if the MoMo transfer failed or was not sent.
-              </p>
-            </div>
-          )}
 
           <div className="space-y-2">
             <label className="text-xs font-medium text-foreground">

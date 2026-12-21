@@ -13,9 +13,9 @@ describe("withdrawalRules state transitions", () => {
     expect(canPerformWithdrawalAction("pending", "reverse")).toBe(true);
   });
 
-  it("allows only reverse on already-paid withdrawals (blocks reject and double-pay)", () => {
-    expect(getAllowedWithdrawalActions("paid")).toEqual(["reverse"]);
-    expect(canPerformWithdrawalAction("paid", "reverse")).toBe(true);
+  it("locks already-paid withdrawals as final (deducted from wallet, no further actions)", () => {
+    expect(getAllowedWithdrawalActions("paid")).toEqual([]);
+    expect(canPerformWithdrawalAction("paid", "reverse")).toBe(false);
     expect(canPerformWithdrawalAction("paid", "reject")).toBe(false);
     expect(canPerformWithdrawalAction("paid", "mark_paid")).toBe(false);
   });

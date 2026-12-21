@@ -8,7 +8,6 @@ export function getAllowedWithdrawalActions(status: string): WithdrawalAction[] 
     case "approved":
       return ["mark_paid", "reject", "reverse"];
     case "paid":
-      return ["reverse"];
     case "rejected":
     case "reversed":
     default:

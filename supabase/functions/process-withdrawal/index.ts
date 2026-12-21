@@ -1,5 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { sendWebPushNotification } from "../_shared/push.ts";
+import { sendSMS } from "../_shared/sms.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -45,6 +46,13 @@ Deno.serve(async (req) => {
   const { data: isAdmin } = await admin.rpc("has_role", { _user_id: ud.user.id, _role: "admin" });
   if (!isAdmin) return json({ error: "Forbidden" }, 403);
 
+  const { data: actingProfile } = await admin
+    .from("profiles")
+    .select("full_name, email")
+    .eq("id", ud.user.id)
+    .maybeSingle();
+  const actingAdminName = actingProfile?.full_name || actingProfile?.email || ud.user.email || "Admin";
+
   // Bulk Reverse All Pending / Approved (Unpaid) Withdrawals
   if (action === "reverse_all_pending") {
     const cleanNote =
@@ -60,18 +68,53 @@ Deno.serve(async (req) => {
     }
 
     const userIds: string[] = Array.isArray(result?.affected_user_ids) ? result.affected_user_ids : [];
+    const reversedCount = Number(result?.reversed_count ?? 0);
+    const reversedTotal = Number(result?.reversed_total_ghs ?? 0);
+
+    // Record persistent admin audit log entry
+    await admin
+      .from("admin_audit_logs")
+      .insert({
+        admin_user_id: ud.user.id,
+        admin_name: actingAdminName,
+        action: "withdrawal_bulk_reverse",
+        entity_type: "withdrawal",
+        summary: `${actingAdminName} reversed ${reversedCount} pending withdrawal(s) totaling GHS ${reversedTotal.toFixed(2)}. Note: ${cleanNote}`,
+        metadata: {
+          reversed_count: reversedCount,
+          reversed_total_ghs: reversedTotal,
+          affected_user_ids: userIds,
+          note: cleanNote,
+        },
+      })
+      .then(() => {}, (err) => console.warn("Audit log insert failed:", err));
+
+    let phoneMap = new Map<string, string>();
+    if (userIds.length > 0) {
+      const { data: profs } = await admin.from("profiles").select("id, phone").in("id", userIds);
+      phoneMap = new Map((profs ?? []).filter((p: any) => p.phone).map((p: any) => [p.id, String(p.phone)]));
+    }
+
     for (const uid of userIds) {
       await sendWebPushNotification(admin, uid, {
         title: "Withdrawal Reversed to Wallet",
         message: `Your pending withdrawal request was reversed back into your wallet. ${cleanNote}`,
         url: "/agent",
       }).catch((err) => console.error("Bulk reversal push error:", err));
+
+      const smsTo = phoneMap.get(uid);
+      if (smsTo) {
+        await sendSMS({
+          to: smsTo,
+          message: `OneGig: Your pending withdrawal request was reversed back to your wallet. ${cleanNote}`,
+        }).catch((err) => console.warn("Bulk reversal SMS error:", err));
+      }
     }
 
     return json({
       ok: true,
-      reversed_count: Number(result?.reversed_count ?? 0),
-      reversed_total_ghs: Number(result?.reversed_total_ghs ?? 0),
+      reversed_count: reversedCount,
+      reversed_total_ghs: reversedTotal,
     });
   }
 
@@ -86,8 +129,49 @@ Deno.serve(async (req) => {
     return json({ ok: false, error: procErr?.message || "Could not process withdrawal" }, 400);
   }
 
-  // Dispatch Web Push notification to agent on terminal/user-facing transitions
   const amt = Number(updated.amount || 0).toFixed(2);
+  let agentName = "Agent";
+  let agentPhone: string | null = null;
+  if (updated.user_id) {
+    const { data: agentProf } = await admin
+      .from("profiles")
+      .select("full_name, email, phone")
+      .eq("id", updated.user_id)
+      .maybeSingle();
+    agentName = agentProf?.full_name || agentProf?.email || "Agent";
+    agentPhone = agentProf?.phone || updated.momo_number || null;
+  }
+
+  // Record persistent admin audit log entry
+  const actionSummaryMap: Record<string, string> = {
+    approve: `approved withdrawal of GHS ${amt} for ${agentName}`,
+    mark_paid: `marked withdrawal of GHS ${amt} to ${updated.momo_network} ${updated.momo_number} (${agentName}) as PAID`,
+    reject: `rejected withdrawal of GHS ${amt} for ${agentName} (funds returned to wallet)`,
+    reverse: `reversed withdrawal of GHS ${amt} for ${agentName} (funds returned to wallet)`,
+  };
+  await admin
+    .from("admin_audit_logs")
+    .insert({
+      admin_user_id: ud.user.id,
+      admin_name: actingAdminName,
+      action: `withdrawal_${action}`,
+      entity_type: "withdrawal",
+      entity_id: updated.id,
+      summary: `${actingAdminName} ${actionSummaryMap[action] ?? action}${updated.admin_note ? ` · Note: ${updated.admin_note}` : ""}`,
+      metadata: {
+        withdrawal_id: updated.id,
+        user_id: updated.user_id,
+        agent_name: agentName,
+        amount: Number(updated.amount || 0),
+        momo_network: updated.momo_network,
+        momo_number: updated.momo_number,
+        status: updated.status,
+        admin_note: updated.admin_note ?? null,
+      },
+    })
+    .then(() => {}, (err) => console.warn("Audit log insert failed:", err));
+
+  // Dispatch Web Push + SMS notifications to agent on user-facing transitions
   if (updated.user_id) {
     if (action === "mark_paid") {
       await sendWebPushNotification(admin, updated.user_id, {
@@ -95,18 +179,39 @@ Deno.serve(async (req) => {
         message: `GHS ${amt} has been sent to ${updated.momo_network} ${updated.momo_number}.`,
         url: "/agent",
       }).catch((err) => console.error("Push error:", err));
+
+      if (agentPhone) {
+        await sendSMS({
+          to: agentPhone,
+          message: `OneGig Payout: GHS ${amt} has been sent to your ${updated.momo_network} MoMo (${updated.momo_number}). Thank you for selling with OneGig!`,
+        }).catch((err) => console.warn("Withdrawal paid SMS error:", err));
+      }
     } else if (action === "reject") {
       await sendWebPushNotification(admin, updated.user_id, {
         title: "Withdrawal Rejected",
         message: `Your GHS ${amt} withdrawal was rejected and returned to your wallet.${updated.admin_note ? ` Reason: ${updated.admin_note}` : ""}`,
         url: "/agent",
       }).catch((err) => console.error("Push error:", err));
+
+      if (agentPhone) {
+        await sendSMS({
+          to: agentPhone,
+          message: `OneGig Payout: Your GHS ${amt} withdrawal request was rejected and returned to your wallet.${updated.admin_note ? ` Reason: ${updated.admin_note}` : ""}`,
+        }).catch((err) => console.warn("Withdrawal rejected SMS error:", err));
+      }
     } else if (action === "reverse") {
       await sendWebPushNotification(admin, updated.user_id, {
         title: "Withdrawal Reversed",
         message: `Your GHS ${amt} withdrawal was reversed back into your wallet.${updated.admin_note ? ` Note: ${updated.admin_note}` : ""}`,
         url: "/agent",
       }).catch((err) => console.error("Push error:", err));
+
+      if (agentPhone) {
+        await sendSMS({
+          to: agentPhone,
+          message: `OneGig Payout: Your GHS ${amt} withdrawal was reversed back into your wallet.${updated.admin_note ? ` Note: ${updated.admin_note}` : ""}`,
+        }).catch((err) => console.warn("Withdrawal reversed SMS error:", err));
+      }
     }
   }
 

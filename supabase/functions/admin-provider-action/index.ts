@@ -241,16 +241,17 @@ Deno.serve(async (req) => {
         mappedStatus = "failed";
       }
 
-      // Update database if target order found
+      // Update database if target order found (never downgrade an already-delivered order)
       if (targetOrder) {
         const providerRef = statusData?.data?.orderNumber
           ? String(statusData.data.orderNumber)
           : (statusData?.data?.reference || statusData?.order_id || statusData?.reference || usedRef);
 
+        const nextStatus = targetOrder.status === "delivered" ? "delivered" : mappedStatus;
         const { error: updateErr } = await admin
           .from("orders")
           .update({
-            status: mappedStatus,
+            status: nextStatus,
             notes: statusData?.data?.statusDescription || statusData?.message || statusData?.data?.message || targetOrder.notes || null,
           })
           .eq("id", targetOrder.id);
@@ -260,7 +261,7 @@ Deno.serve(async (req) => {
         }
 
         // Send SMS & Credit Agent Earnings if transitioned to delivered
-        if (mappedStatus === "delivered" && targetOrder.status !== "delivered") {
+        if (nextStatus === "delivered" && targetOrder.status !== "delivered") {
           if (targetOrder.recipient_phone) {
             try {
               const bundleLabel = targetOrder.bundle?.size_label || "Data Bundle";
@@ -294,11 +295,226 @@ Deno.serve(async (req) => {
 
       return json({
         success: true,
-        status: mappedStatus,
+        status: targetOrder?.status === "delivered" ? "delivered" : mappedStatus,
         provider_status: rawStatus || "unknown",
         order_id: targetOrder?.id || null,
         provider_ref: usedRef,
         data: statusData,
+      });
+    }
+
+    // Automated (pg_cron via x-cron-secret) or Admin-triggered batch sync for stuck paid+processing orders
+    if (action === "batch_sync_processing") {
+      let authorizedByCron = false;
+      let actingAdminId: string | null = null;
+      let actingAdminName = "Auto-Sync Cron";
+
+      const cronHeader = req.headers.get("x-cron-secret")?.trim();
+      if (cronHeader) {
+        const { data: secretRow } = await admin
+          .from("app_settings")
+          .select("value")
+          .eq("key", "internal_cron_secret")
+          .maybeSingle();
+        const expectedSecret = String(secretRow?.value ?? "").replace(/^"|"$/g, "").trim();
+        if (expectedSecret && cronHeader === expectedSecret) {
+          authorizedByCron = true;
+        }
+      }
+
+      if (!authorizedByCron) {
+        const authHeaderBatch = req.headers.get("Authorization");
+        if (!authHeaderBatch) return json({ success: false, error: "Unauthorized" }, 401);
+        const batchUserClient = createClient(supabaseUrl, anonKey, {
+          global: { headers: { Authorization: authHeaderBatch } },
+        });
+        const { data: batchUser } = await batchUserClient.auth.getUser();
+        if (!batchUser?.user?.id) return json({ success: false, error: "Unauthorized" }, 401);
+        const { data: isBatchAdmin } = await admin.rpc("has_role", { _user_id: batchUser.user.id, _role: "admin" });
+        if (!isBatchAdmin) return json({ success: false, error: "Forbidden" }, 403);
+        actingAdminId = batchUser.user.id;
+        const { data: adminProfile } = await admin
+          .from("profiles")
+          .select("full_name, email")
+          .eq("id", actingAdminId)
+          .maybeSingle();
+        actingAdminName = adminProfile?.full_name || adminProfile?.email || "Admin";
+      }
+
+      const limit = Math.min(Math.max(Number(body.limit) || 25, 1), 50);
+      const lookbackDays = Math.min(Math.max(Number(body.lookback_days) || 14, 1), 30);
+      const offset = Math.max(Number(body.offset) || 0, 0);
+      const cutoffStart = new Date(Date.now() - lookbackDays * 24 * 60 * 60 * 1000).toISOString();
+      const minAgeEnd = new Date(Date.now() - 2 * 60 * 1000).toISOString();
+
+      const { data: stuckOrders, error: stuckErr } = await admin
+        .from("orders")
+        .select("id, reference, payment_reference, status, recipient_phone, notes, agent_id, agent_profit, created_at, bundle:bundles(size_label), network:networks(name)")
+        .eq("payment_status", "paid")
+        .eq("status", "processing")
+        .gte("created_at", cutoffStart)
+        .lte("created_at", minAgeEnd)
+        .order("created_at", { ascending: false })
+        .range(offset, offset + limit - 1);
+
+      if (stuckErr) {
+        return json({ success: false, error: stuckErr.message }, 500);
+      }
+
+      const ordersList = stuckOrders ?? [];
+      let deliveredCount = 0;
+      let failedCount = 0;
+      let stillProcessingCount = 0;
+
+      // Always resolve DataHub credentials for status polling
+      const dhCreds = resolveDataHubCredentials(config);
+      const dhBase = (dhCreds.baseUrl || PROVIDER_BASE_URL || "https://user.datahubgh.com/api/external").replace(/\/$/, "");
+      const dhHeaders: Record<string, string> = {
+        Authorization: `Bearer ${dhCreds.apiKey || PROVIDER_API_KEY}`,
+        "X-API-Key": dhCreds.apiKey || PROVIDER_API_KEY,
+        "Content-Type": "application/json",
+      };
+
+      const checkOneOrder = async (ord: any) => {
+        const candidates: { ref: string; isNum: boolean }[] = [];
+        const pushCand = (val: any) => {
+          if (!val) return;
+          const s = String(val).trim();
+          if (!s) return;
+          if (!candidates.some((c) => c.ref === s)) {
+            candidates.push({ ref: s, isNum: /^\d+$/.test(s) });
+          }
+        };
+        if (ord.notes) {
+          const m =
+            String(ord.notes).match(/(?:Provider Ref:\s*|Provider Order #\s*|Order #\s*)(\d{4,10})(?!\w|-)/i) ||
+            String(ord.notes).match(/\b(\d{4,10})\b/);
+          if (m) pushCand(m[1]);
+        }
+        pushCand(ord.payment_reference);
+        pushCand(ord.reference);
+        pushCand(ord.id);
+
+        let statusData: any = null;
+        let usedRef = candidates[0]?.ref ?? ord.id;
+
+        for (const item of candidates) {
+          const payload = item.isNum ? { orderNumber: Number(item.ref) } : { reference: item.ref };
+          try {
+            const pRes = await fetch(`${dhBase}/order-status`, {
+              method: "POST",
+              headers: dhHeaders,
+              body: JSON.stringify(payload),
+              signal: AbortSignal.timeout(4000),
+            });
+            const pData = await pRes.json().catch(() => null);
+            if (pData && (pData.success || pData.data?.status || pData.status)) {
+              statusData = pData;
+              usedRef = item.ref;
+              break;
+            }
+          } catch {
+            // try next candidate
+          }
+        }
+
+        const rawStatus = String(statusData?.data?.status || statusData?.status || "").toLowerCase();
+        let mapped: "delivered" | "failed" | "processing" = "processing";
+        if (["completed", "delivered", "success", "fulfilled", "paid", "successful"].includes(rawStatus)) {
+          mapped = "delivered";
+        } else if (["failed", "canceled", "cancelled", "rejected", "declined", "error"].includes(rawStatus)) {
+          mapped = "failed";
+        }
+
+        if (mapped === "processing") {
+          stillProcessingCount++;
+          return;
+        }
+
+        const providerRef = statusData?.data?.orderNumber
+          ? String(statusData.data.orderNumber)
+          : statusData?.data?.reference || statusData?.order_id || statusData?.reference || usedRef;
+
+        const { error: updErr } = await admin
+          .from("orders")
+          .update({
+            status: mapped,
+            notes:
+              statusData?.data?.statusDescription ||
+              statusData?.message ||
+              statusData?.data?.message ||
+              ord.notes ||
+              `Auto-synced: ${mapped}`,
+          })
+          .eq("id", ord.id)
+          .eq("status", "processing");
+
+        if (updErr) {
+          stillProcessingCount++;
+          return;
+        }
+
+        if (mapped === "delivered") {
+          deliveredCount++;
+          if (ord.recipient_phone) {
+            const bundleLabel = ord.bundle?.size_label || "Data Bundle";
+            const networkName = ord.network?.name || "Network";
+            await sendSMS({
+              to: ord.recipient_phone,
+              message: `Your ${bundleLabel} (${networkName}) order for ${ord.recipient_phone} has been delivered successfully! Ref: ${providerRef}. Thank you for choosing OneGig!`,
+            }).catch((err) => console.warn("Batch sync SMS failed:", err));
+          }
+          if (ord.agent_id && Number(ord.agent_profit || 0) > 0) {
+            const { data: agentRow } = await admin
+              .from("agent_profiles")
+              .select("user_id")
+              .eq("id", ord.agent_id)
+              .maybeSingle();
+            if (agentRow?.user_id) {
+              await sendWebPushNotification(admin, agentRow.user_id, {
+                title: "Order Delivered — Profit Unlocked!",
+                message: `You earned GHS ${Number(ord.agent_profit).toFixed(2)} profit from a delivered sale to ${ord.recipient_phone}.`,
+                url: "/agent",
+              }).catch(() => {});
+            }
+          }
+        } else {
+          failedCount++;
+        }
+      };
+
+      // Run in bounded parallel chunks of 5 for fast execution without overwhelming provider API
+      for (let i = 0; i < ordersList.length; i += 5) {
+        await Promise.all(ordersList.slice(i, i + 5).map(checkOneOrder));
+      }
+
+      if (deliveredCount > 0 || failedCount > 0) {
+        await admin
+          .from("admin_audit_logs")
+          .insert({
+            admin_user_id: actingAdminId,
+            admin_name: actingAdminName,
+            action: authorizedByCron ? "auto_sync_orders" : "manual_batch_sync_orders",
+            entity_type: "order_batch",
+            summary: `Synced ${ordersList.length} processing orders: ${deliveredCount} delivered, ${failedCount} failed, ${stillProcessingCount} still processing`,
+            metadata: {
+              checked: ordersList.length,
+              delivered: deliveredCount,
+              failed: failedCount,
+              still_processing: stillProcessingCount,
+              lookback_days: lookbackDays,
+            },
+          })
+          .then(() => {}, () => {});
+      }
+
+      return json({
+        success: true,
+        checked: ordersList.length,
+        delivered: deliveredCount,
+        failed: failedCount,
+        still_processing: stillProcessingCount,
+        has_more: ordersList.length === limit,
       });
     }
 

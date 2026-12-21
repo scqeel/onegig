@@ -15,7 +15,7 @@ import {
   ADMIN_TONE_STYLES,
 } from "@/components/admin/ui/AdminUi";
 
-type AuditEventSource = "ledger" | "fulfillment";
+type AuditEventSource = "admin" | "ledger" | "fulfillment";
 type AuditEventStatus = "success" | "error" | "processing" | "pending";
 type AuditSourceFilter = "all" | AuditEventSource;
 
@@ -51,8 +51,19 @@ export function AdminAuditLogsTab() {
   const { data: auditEvents, isLoading, isFetching, refetch } = useQuery({
     queryKey: ["admin-audit-logs"],
     queryFn: async (): Promise<AuditEvent[]> => {
-      // Wallet transactions and order status changes together make up the audit stream.
-      const [walletTransactionsResponse, ordersResponse] = await Promise.all([
+      // Admin actions, wallet transactions, and order status changes together make up the audit stream.
+      const [adminAuditResponse, walletTransactionsResponse, ordersResponse] = await Promise.all([
+        (async () => {
+          try {
+            const res = await (supabase.from as any)("admin_audit_logs")
+              .select("id, admin_user_id, admin_name, action, entity_type, entity_id, summary, metadata, created_at")
+              .order("created_at", { ascending: false })
+              .limit(40);
+            return res?.error ? { data: [] } : res;
+          } catch {
+            return { data: [] };
+          }
+        })(),
         supabase
           .from("wallet_transactions")
           .select("id, user_id, type, amount, status, description, created_at")
@@ -66,6 +77,21 @@ export function AdminAuditLogsTab() {
       ]);
 
       const combinedEvents: AuditEvent[] = [];
+
+      (adminAuditResponse.data || []).forEach((logRow: any) => {
+        const actionStr = String(logRow.action || "admin_action");
+        const isDanger = actionStr.includes("reject") || actionStr.includes("reverse") || actionStr.includes("delete");
+        combinedEvents.push({
+          id: logRow.id,
+          source: "admin",
+          event: actionStr.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()),
+          status: isDanger ? "error" : "success",
+          details: logRow.summary || `${logRow.admin_name || "Admin"} · ${actionStr}`,
+          amount: typeof logRow.metadata?.amount === "number" ? logRow.metadata.amount : undefined,
+          timestamp: logRow.created_at,
+          payload: logRow,
+        });
+      });
 
       (walletTransactionsResponse.data || []).forEach((walletTransaction: any) => {
         combinedEvents.push({
@@ -133,6 +159,7 @@ export function AdminAuditLogsTab() {
               onChange={setSourceFilter}
               options={[
                 { value: "all", label: "All" },
+                { value: "admin", label: "Admin" },
                 { value: "fulfillment", label: "Orders" },
                 { value: "ledger", label: "Wallets" },
               ]}
@@ -171,7 +198,9 @@ export function AdminAuditLogsTab() {
                     <span className="min-w-0 flex-1">
                       <span className="flex items-center gap-2">
                         <span className="truncate text-sm font-medium text-foreground">{auditEvent.event}</span>
-                        <AdminBadge className="font-mono uppercase">{auditEvent.source === "ledger" ? "wallet" : "order"}</AdminBadge>
+                        <AdminBadge className="font-mono uppercase">
+                          {auditEvent.source === "admin" ? "admin" : auditEvent.source === "ledger" ? "wallet" : "order"}
+                        </AdminBadge>
                       </span>
                       <span className="mt-0.5 block truncate text-xs text-muted-foreground">{auditEvent.details}</span>
                     </span>

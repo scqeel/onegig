@@ -31,7 +31,8 @@ type OrderStatusFilter = "all" | "delivered" | "in_progress" | "failed";
 type OrderDateFilter = "today" | "7d" | "30d" | "all";
 
 const PROFILE_LOOKUP_CHUNK_SIZE = 50;
-const BATCH_SYNC_LOOKBACK_MS = 48 * 60 * 60 * 1000;
+const BATCH_SYNC_LOOKBACK_DAYS = 30;
+const BATCH_SYNC_CHUNK_SIZE = 30;
 const ORDER_FETCH_LIMIT = 800;
 const ORDERS_PAGE_SIZE = 50;
 const IN_PROGRESS_STATUSES = ["pending", "processing"] as const;
@@ -151,48 +152,60 @@ export function AdminOrdersTab() {
     setIsBatchSyncing(true);
     setBatchSyncProgress(null);
     try {
-      const lookbackStart = new Date(Date.now() - BATCH_SYNC_LOOKBACK_MS).toISOString();
-      const { data: pendingOrders, error: pendingError } = await supabase
-        .from("orders")
-        .select("id, reference, status, recipient_phone, notes, bundle:bundles(size_label), network:networks(name)")
-        .in("status", [...IN_PROGRESS_STATUSES])
-        .gte("created_at", lookbackStart)
-        .order("created_at", { ascending: false });
+      toast({
+        title: "Starting Batch Sync…",
+        description: `Checking paid processing orders from the last ${BATCH_SYNC_LOOKBACK_DAYS} days with live gateways…`,
+      });
 
-      if (pendingError) throw pendingError;
-
-      const ordersToSync = pendingOrders || [];
-      if (ordersToSync.length === 0) {
-        toast({ title: "All Caught Up! ✅", description: "There are no pending or processing orders from the last 48 hours to reconcile." });
-        return;
-      }
-
-      toast({ title: "Starting Batch Sync... 🔄", description: `Reconciling ${ordersToSync.length} pending orders with live fulfillment gateways...` });
-
+      let totalChecked = 0;
       let deliveredCount = 0;
       let failedCount = 0;
       let stillInProgressCount = 0;
+      let offset = 0;
 
-      for (let orderIndex = 0; orderIndex < ordersToSync.length; orderIndex++) {
-        const pendingOrder = ordersToSync[orderIndex];
-        setBatchSyncProgress({ current: orderIndex + 1, total: ordersToSync.length });
-        try {
-          const { data: syncResult } = await supabase.functions.invoke("admin-provider-action", {
-            body: { action: "check_order_status", order_id: pendingOrder.id, reference: pendingOrder.reference || pendingOrder.id },
-          });
-          if (syncResult?.success && syncResult.status === "delivered") deliveredCount++;
-          else if (syncResult?.success && syncResult.status === "failed") failedCount++;
-          else stillInProgressCount++;
-        } catch {
-          stillInProgressCount++;
+      // Sweep up to 5 chunks (150 orders) in fast parallel server-side batches
+      for (let round = 0; round < 5; round++) {
+        setBatchSyncProgress({ current: round + 1, total: 5 });
+        const { data: batchRes, error: batchErr } = await supabase.functions.invoke("admin-provider-action", {
+          body: {
+            action: "batch_sync_processing",
+            limit: BATCH_SYNC_CHUNK_SIZE,
+            lookback_days: BATCH_SYNC_LOOKBACK_DAYS,
+            offset,
+          },
+        });
+        if (batchErr || !batchRes?.success) {
+          throw new Error(batchRes?.error || batchErr?.message || "Batch sync failed");
         }
+        const checked = Number(batchRes.checked ?? 0);
+        const deliv = Number(batchRes.delivered ?? 0);
+        const fail = Number(batchRes.failed ?? 0);
+        const still = Number(batchRes.still_processing ?? 0);
+        totalChecked += checked;
+        deliveredCount += deliv;
+        failedCount += fail;
+        stillInProgressCount += still;
+
+        if (!batchRes.has_more || checked === 0) break;
+        // Orders that transitioned drop out of the processing query; advance offset only by remaining ones
+        offset += still;
       }
 
       refreshOrderQueries();
-      toast({
-        title: "Batch Sync Completed! 🎉",
-        description: `Checked ${ordersToSync.length} orders: ${deliveredCount} delivered, ${failedCount} failed, ${stillInProgressCount} still in progress. Commissions & notifications distributed.`,
-      });
+      queryClient.invalidateQueries({ queryKey: ["admin-commission-audit"] });
+      queryClient.invalidateQueries({ queryKey: ["admin-audit-logs"] });
+
+      if (totalChecked === 0) {
+        toast({
+          title: "All Caught Up!",
+          description: `No processing orders from the last ${BATCH_SYNC_LOOKBACK_DAYS} days need syncing.`,
+        });
+      } else {
+        toast({
+          title: "Batch Sync Completed",
+          description: `Checked ${totalChecked} orders: ${deliveredCount} delivered, ${failedCount} failed, ${stillInProgressCount} still processing. Auto-sync also runs every 10 min.`,
+        });
+      }
     } catch (batchError: any) {
       toast({ title: "Batch Sync Error", description: batchError.message || "Failed to reconcile pending orders.", variant: "destructive" });
     } finally {

@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowUpRight, Banknote, Clock, Loader2, RotateCcw, TrendingUp, Wallet } from "lucide-react";
+import { AlertTriangle, ArrowUpRight, Banknote, CheckCircle2, Clock, Loader2, RotateCcw, ShieldCheck, TrendingUp, Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { WalletManager } from "@/components/agent/WalletManager";
 import {
@@ -30,6 +30,53 @@ export function AgentWalletTab({ userId }: { userId: string }) {
   const [momoName, setMomoName] = useState("");
   const [momoNetwork, setMomoNetwork] = useState("");
   const [busy, setBusy] = useState(false);
+  const [momoVerifyState, setMomoVerifyState] = useState<
+    | { status: "idle" }
+    | { status: "verifying" }
+    | { status: "verified"; accountName: string }
+    | { status: "unverified"; reason: string }
+  >({ status: "idle" });
+
+  useEffect(() => {
+    const digits = momoNumber.replace(/\D/g, "");
+    const localNum = digits.startsWith("233") && digits.length === 12 ? "0" + digits.slice(3) : digits;
+    if (!momoNetwork || localNum.length !== 10 || !localNum.startsWith("0")) {
+      setMomoVerifyState({ status: "idle" });
+      return;
+    }
+
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      setMomoVerifyState({ status: "verifying" });
+      try {
+        const { data: resData } = await supabase.functions.invoke("paystack-resolve", {
+          body: { momo_number: localNum, momo_network: momoNetwork },
+        });
+        if (cancelled) return;
+        if (resData?.ok && resData?.account_name) {
+          setMomoName(String(resData.account_name));
+          setMomoVerifyState({ status: "verified", accountName: String(resData.account_name) });
+        } else {
+          setMomoVerifyState({
+            status: "unverified",
+            reason: resData?.error || "Could not verify MoMo name — double-check number and network.",
+          });
+        }
+      } catch {
+        if (!cancelled) {
+          setMomoVerifyState({
+            status: "unverified",
+            reason: "Name lookup unavailable right now — enter the registered MoMo name carefully.",
+          });
+        }
+      }
+    }, 600);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [momoNumber, momoNetwork]);
 
   const { data: walletData, isLoading } = useQuery({
     queryKey: ["agent-wallet", userId],
@@ -153,7 +200,7 @@ export function AgentWalletTab({ userId }: { userId: string }) {
           value={isLoading ? "…" : formatGHS(availableBalance)}
           icon={Wallet}
           tone={availableBalance < 0 ? "danger" : "primary"}
-          hint="Ready to withdraw"
+          hint={availableBalance < 0 ? "Offsetting balance adjustment" : "Ready to withdraw"}
         />
         <AdminStatTile
           label="Pending profit"
@@ -180,6 +227,25 @@ export function AgentWalletTab({ userId }: { userId: string }) {
           hint="Paid and pending cashouts"
         />
       </div>
+
+      {!isLoading && availableBalance < 0 && (
+        <div
+          role="status"
+          className="flex items-start gap-3 rounded-xl border border-amber-500/35 bg-amber-500/10 p-4 text-xs text-amber-900 dark:text-amber-200"
+        >
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+          <div className="space-y-1">
+            <p className="text-sm font-semibold text-foreground">Why is your wallet balance negative?</p>
+            <p className="leading-relaxed text-muted-foreground">
+              A recent profit ledger audit reversed earlier duplicate order commission credits that had already been
+              withdrawn. No action is needed from you — profits from your newly delivered orders will automatically pay
+              down <strong className="text-foreground">{formatGHS(Math.abs(availableBalance))}</strong>, and withdrawals
+              will unlock again once your available balance reaches{" "}
+              <strong className="text-foreground">{formatGHS(MINIMUM_WITHDRAWAL_GHS)}</strong>.
+            </p>
+          </div>
+        </div>
+      )}
 
       <div className="grid gap-4 md:gap-5 xl:grid-cols-2">
         <AdminPanel divided title="Cash out to MoMo" description={`Minimum ${formatGHS(MINIMUM_WITHDRAWAL_GHS)} · paid within 24 hours`} icon={Banknote}>
@@ -237,17 +303,49 @@ export function AgentWalletTab({ userId }: { userId: string }) {
               />
             </div>
             <div>
-              <AdminFieldLabel htmlFor="withdrawal-name">Account name</AdminFieldLabel>
+              <div className="mb-1.5 flex items-center justify-between gap-2">
+                <AdminFieldLabel htmlFor="withdrawal-name">Account name</AdminFieldLabel>
+                {momoVerifyState.status === "verifying" && (
+                  <span className="mb-1.5 inline-flex items-center gap-1 text-[11px] font-medium text-primary">
+                    <Loader2 className="h-3 w-3 animate-spin" /> Checking MoMo…
+                  </span>
+                )}
+                {momoVerifyState.status === "verified" && (
+                  <span className="mb-1.5 inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                    <ShieldCheck className="h-3 w-3" /> Verified
+                  </span>
+                )}
+              </div>
               <input
                 id="withdrawal-name"
-                placeholder="Name on the MoMo account"
+                placeholder="Auto-fills after network + number"
                 value={momoName}
                 onChange={(changeEvent) => setMomoName(changeEvent.target.value)}
                 className={adminInputClassName}
               />
+              {momoVerifyState.status === "verified" && (
+                <p className="mt-1 flex items-center gap-1 text-[11px] text-emerald-600 dark:text-emerald-400">
+                  <CheckCircle2 className="h-3 w-3 shrink-0" />
+                  Registered MoMo name matched: <span className="font-semibold">{momoVerifyState.accountName}</span>
+                </p>
+              )}
+              {momoVerifyState.status === "unverified" && (
+                <p className="mt-1 text-[11px] text-amber-600 dark:text-amber-400">{momoVerifyState.reason}</p>
+              )}
             </div>
-            <Button type="button" className="h-10 rounded-lg font-semibold sm:col-span-2" disabled={busy} onClick={requestWithdrawal}>
-              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : "Request withdrawal"}
+            <Button
+              type="button"
+              className="h-10 rounded-lg font-semibold sm:col-span-2"
+              disabled={busy || availableBalance < MINIMUM_WITHDRAWAL_GHS}
+              onClick={requestWithdrawal}
+            >
+              {busy ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : availableBalance < MINIMUM_WITHDRAWAL_GHS ? (
+                `Minimum ${formatGHS(MINIMUM_WITHDRAWAL_GHS)} required to withdraw`
+              ) : (
+                "Request withdrawal"
+              )}
             </Button>
           </div>
         </AdminPanel>

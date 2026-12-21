@@ -280,7 +280,7 @@ export function CustomerCRM() {
             <Users className="h-6 w-6" />
           </div>
           <div>
-            <h2 className="text-xl font-bold text-foreground">Customer Address Book (CRM)</h2>
+            <h2 className="text-base font-semibold text-foreground">Customer address book</h2>
             <p className="text-sm text-muted-foreground font-medium">Segment contacts and trigger high-converting WhatsApp promos.</p>
           </div>
         </div>
@@ -295,7 +295,7 @@ export function CustomerCRM() {
 
       {/* Editor Form */}
       {(isAdding || editingId) && (
-        <div className="bg-card border border-primary/20 p-6 rounded-2xl shadow-soft ring-4 ring-primary/5 animate-in slide-in-from-top-4">
+        <div className="bg-card border border-primary/20 p-6 rounded-xl ring-4 ring-primary/5 animate-in slide-in-from-top-4">
           <h3 className="font-bold text-foreground mb-4">
             {editingId ? "Edit Customer" : "New Customer"}
           </h3>
@@ -356,8 +356,8 @@ export function CustomerCRM() {
       </div>
 
       {/* List & Search */}
-      <div className="bg-card border border-border rounded-2xl overflow-hidden shadow-soft">
-        <div className="p-4 border-b border-border bg-secondary/30">
+      <div className="bg-card border border-border rounded-xl overflow-hidden">
+        <div className="p-4 border-b border-border">
           <div className="relative">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-5 w-5 text-muted-foreground" />
             <Input 
@@ -413,13 +413,13 @@ export function CustomerCRM() {
                       <div className="flex items-center gap-2">
                         <h4 className="font-bold text-foreground">{c.name}</h4>
                         {c.segment === "vip" && (
-                          <span className="px-1.5 py-0.5 rounded-md bg-amber-500/10 text-amber-600 dark:text-amber-400 text-[9px] font-bold uppercase">VIP</span>
+                          <span className="px-1.5 py-0.5 rounded-md bg-amber-500/10 text-amber-600 dark:text-amber-400 text-[10px] font-bold uppercase">VIP</span>
                         )}
                         {c.segment === "slipping" && (
-                          <span className="px-1.5 py-0.5 rounded-md bg-rose-500/10 text-rose-600 dark:text-rose-400 text-[9px] font-bold uppercase">Slipping</span>
+                          <span className="px-1.5 py-0.5 rounded-md bg-rose-500/10 text-rose-600 dark:text-rose-400 text-[10px] font-bold uppercase">Slipping</span>
                         )}
                         {c.segment === "inactive" && (
-                          <span className="px-1.5 py-0.5 rounded-md bg-blue-500/10 text-blue-600 dark:text-blue-400 text-[9px] font-bold uppercase">Inactive</span>
+                          <span className="px-1.5 py-0.5 rounded-md bg-blue-500/10 text-blue-600 dark:text-blue-400 text-[10px] font-bold uppercase">Inactive</span>
                         )}
                       </div>
                       <div className="flex items-center gap-2 mt-0.5">
@@ -456,7 +456,7 @@ export function CustomerCRM() {
                           setAlertMessage(`Hi ${c.name}, we have loaded new data bundles for you!`);
                           setAlertOpen(true);
                         }}
-                        className="inline-flex h-9 items-center justify-center gap-1.5 px-3 rounded-xl bg-violet-600 hover:bg-violet-700 text-white font-bold text-xs shadow-md shadow-violet-600/10 hover:shadow-violet-600/20 transition-all hover:scale-105"
+                        className="inline-flex h-9 items-center justify-center gap-1.5 px-3 rounded-xl bg-violet-600 hover:bg-violet-700 text-white font-bold text-xs shadow-md shadow-violet-600/10 hover:shadow-violet-600/20 transition-all"
                       >
                         <Bell className="h-3.5 w-3.5" />
                         <span>Alert</span>
@@ -469,7 +469,7 @@ export function CustomerCRM() {
                         href={whatsappUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex h-9 items-center justify-center gap-1.5 px-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white font-bold text-xs shadow-md shadow-emerald-500/10 hover:shadow-emerald-500/20 transition-all hover:scale-105"
+                        className="inline-flex h-9 items-center justify-center gap-1.5 px-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white font-bold text-xs shadow-md shadow-emerald-500/10 hover:shadow-emerald-500/20 transition-all"
                       >
                         <MessageCircle className="h-4 w-4" />
                         <span>Promo</span>
@@ -519,7 +519,7 @@ export function CustomerCRM() {
                 placeholder="e.g. Gig Bundle Update"
                 value={alertTitle}
                 onChange={(e) => setAlertTitle(e.target.value)}
-                className="h-11 rounded-2xl border-border text-sm font-semibold focus-visible:ring-violet-500 text-foreground"
+                className="h-10 rounded-lg border-border text-sm font-semibold focus-visible:ring-violet-500 text-foreground"
                 required
               />
             </div>
@@ -530,7 +530,7 @@ export function CustomerCRM() {
                 placeholder="Write your custom alert message here..."
                 value={alertMessage}
                 onChange={(e) => setAlertMessage(e.target.value)}
-                className="w-full min-h-[80px] rounded-2xl border border-border bg-transparent px-4 py-2.5 text-sm outline-none focus:ring-2 focus:ring-violet-500/20 transition-all resize-none text-foreground"
+                className="w-full min-h-[80px] rounded-xl border border-border bg-transparent px-4 py-2.5 text-sm outline-none focus:ring-2 focus:ring-violet-500/20 transition-all resize-none text-foreground"
                 required
               />
             </div>
@@ -541,7 +541,7 @@ export function CustomerCRM() {
                 <select
                   value={alertType}
                   onChange={(e) => setAlertType(e.target.value)}
-                  className="w-full h-11 rounded-2xl border border-border bg-background px-3 text-sm focus:ring-violet-500 focus:outline-none text-foreground"
+                  className="w-full h-10 rounded-lg border border-border bg-background px-3 text-sm focus:ring-violet-500 focus:outline-none text-foreground"
                 >
                   <option value="info">Info (Blue)</option>
                   <option value="success">Success (Green)</option>
@@ -555,7 +555,7 @@ export function CustomerCRM() {
                 <select
                   value={alertSound}
                   onChange={(e) => setAlertSound(e.target.value)}
-                  className="w-full h-11 rounded-2xl border border-border bg-background px-3 text-sm focus:ring-violet-500 focus:outline-none text-foreground"
+                  className="w-full h-10 rounded-lg border border-border bg-background px-3 text-sm focus:ring-violet-500 focus:outline-none text-foreground"
                 >
                   <option value="default">Pop (Default)</option>
                   <option value="success">Chime (Success)</option>
@@ -569,7 +569,7 @@ export function CustomerCRM() {
               <Button
                 type="submit"
                 disabled={isSendingAlert}
-                className="w-full h-11 rounded-2xl font-bold bg-violet-600 hover:bg-violet-700 text-white transition-all flex items-center justify-center gap-1.5"
+                className="w-full h-10 rounded-lg font-bold bg-violet-600 hover:bg-violet-700 text-white transition-all flex items-center justify-center gap-1.5"
               >
                 {isSendingAlert ? <Loader2 className="h-4 w-4 animate-spin" /> : <Bell className="h-4 w-4" />}
                 Send Live Notification

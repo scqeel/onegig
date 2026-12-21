@@ -68,8 +68,8 @@ export function AgentSettingsTab({ agentProfile }: { agentProfile: any }) {
   };
 
   return (
-    <div className="overflow-hidden rounded-3xl border border-border/60 bg-card shadow-soft animate-in fade-in duration-300">
-      <div className="border-b border-border/60 bg-primary/5 px-5 py-4 md:px-6">
+    <div className="overflow-hidden rounded-xl border border-border bg-card animate-in fade-in duration-300">
+      <div className="border-b border-border px-5 py-4 md:px-6">
         <h2 className="text-base font-bold text-foreground">Store Settings</h2>
         <p className="mt-0.5 text-xs text-muted-foreground">Customize how your public store looks and feels.</p>
       </div>
@@ -78,15 +78,15 @@ export function AgentSettingsTab({ agentProfile }: { agentProfile: any }) {
         <div className="grid gap-4 md:grid-cols-2">
           <div className="space-y-1.5 md:col-span-2">
             <label className="text-xs font-semibold text-foreground">Store Name</label>
-            <Input className="h-11 rounded-xl" value={form.store_name} onChange={(e) => f("store_name", e.target.value)} placeholder="My Data Store" />
+            <Input className="h-10 rounded-lg" value={form.store_name} onChange={(e) => f("store_name", e.target.value)} placeholder="My Data Store" />
           </div>
           <div className="space-y-1.5 md:col-span-2">
             <label className="text-xs font-semibold text-foreground">Tagline <span className="text-muted-foreground font-normal">(optional)</span></label>
-            <Input className="h-11 rounded-xl" value={form.store_tagline} onChange={(e) => f("store_tagline", e.target.value)} placeholder="Fast & affordable data bundles" />
+            <Input className="h-10 rounded-lg" value={form.store_tagline} onChange={(e) => f("store_tagline", e.target.value)} placeholder="Fast & affordable data bundles" />
           </div>
           <div className="space-y-1.5 md:col-span-2">
             <label className="text-xs font-semibold text-foreground">Custom Domain <span className="text-muted-foreground font-normal">(optional)</span></label>
-            <Input className="h-11 rounded-xl" value={form.custom_domain} onChange={(e) => f("custom_domain", e.target.value)} placeholder="e.g. data.mystore.com" />
+            <Input className="h-10 rounded-lg" value={form.custom_domain} onChange={(e) => f("custom_domain", e.target.value)} placeholder="e.g. data.mystore.com" />
             <p className="text-[10px] text-muted-foreground mt-1">Point your domain's CNAME or A-record to our platform, then enter the domain here without https://</p>
           </div>
           <div className="space-y-3 md:col-span-2">
@@ -99,7 +99,7 @@ export function AgentSettingsTab({ agentProfile }: { agentProfile: any }) {
             </div>
             
             <div className="space-y-1">
-              <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">3D Avatars</p>
+              <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">3D Avatars</p>
               <div className="flex flex-wrap gap-2 pt-1">
                 {[
                   "https://api.dicebear.com/9.x/adventurer/svg?seed=Felix",
@@ -117,7 +117,7 @@ export function AgentSettingsTab({ agentProfile }: { agentProfile: any }) {
                     key={avatar}
                     type="button"
                     onClick={() => f("store_logo_url", avatar)}
-                    className="h-12 w-12 flex items-center justify-center rounded-xl border border-border/50 bg-secondary/30 hover:bg-secondary transition-colors overflow-hidden shadow-sm"
+                    className="h-12 w-12 flex items-center justify-center rounded-xl border border-border bg-secondary/30 hover:bg-secondary transition-colors overflow-hidden shadow-sm"
                   >
                     <img src={avatar} alt="Avatar" className="h-full w-full object-cover" />
                   </button>
@@ -126,14 +126,14 @@ export function AgentSettingsTab({ agentProfile }: { agentProfile: any }) {
             </div>
 
             <div className="space-y-1">
-              <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Emojis</p>
+              <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Emojis</p>
               <div className="flex flex-wrap gap-2 pt-1">
                 {["🚀", "💎", "🌟", "🔥", "👑", "⚡", "🎯", "💼", "🛒", "🛍️", "📱", "🛡️", "💰", "💸", "💳", "👨‍💼", "👩‍💼", "🦸‍♂️", "🦹‍♂️", "🦁", "🦅", "😎", "👾", "🦊", "🐻"].map(emoji => (
                   <button
                     key={emoji}
                     type="button"
                     onClick={() => f("store_logo_url", `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><text y=".9em" font-size="90">${emoji}</text></svg>`)}`)}
-                    className="h-10 w-10 flex items-center justify-center rounded-xl border border-border/50 bg-secondary/30 hover:bg-secondary transition-colors text-2xl shadow-sm"
+                    className="h-10 w-10 flex items-center justify-center rounded-xl border border-border bg-secondary/30 hover:bg-secondary transition-colors text-2xl shadow-sm"
                   >
                     {emoji}
                   </button>
@@ -187,15 +187,15 @@ export function AgentSettingsTab({ agentProfile }: { agentProfile: any }) {
           </div>
           <div className="space-y-1.5">
             <label className="text-xs font-semibold text-foreground">WhatsApp</label>
-            <Input className="h-11 rounded-xl" value={form.support_whatsapp} onChange={(e) => f("support_whatsapp", e.target.value)} placeholder="e.g. 024 000 0000" />
+            <Input className="h-10 rounded-lg" value={form.support_whatsapp} onChange={(e) => f("support_whatsapp", e.target.value)} placeholder="e.g. 024 000 0000" />
           </div>
           <div className="space-y-1.5">
             <label className="text-xs font-semibold text-foreground">Support Phone</label>
-            <Input className="h-11 rounded-xl" value={form.support_phone} onChange={(e) => f("support_phone", e.target.value)} placeholder="e.g. 024 000 0000" />
+            <Input className="h-10 rounded-lg" value={form.support_phone} onChange={(e) => f("support_phone", e.target.value)} placeholder="e.g. 024 000 0000" />
           </div>
           
-          <div className="space-y-1.5 md:col-span-2 pt-2 border-t border-border/40">
-            <h4 className="text-xs font-bold text-foreground uppercase tracking-widest flex items-center gap-1.5">
+          <div className="space-y-1.5 md:col-span-2 pt-2 border-t border-border">
+            <h4 className="text-xs font-bold text-foreground uppercase tracking-wider flex items-center gap-1.5">
               <Megaphone className="h-4 w-4 text-rose-500 animate-pulse" /> Top 50 Promo Banner Alert
             </h4>
             <p className="text-[11px] text-muted-foreground">Broadcast high-converting promo alerts at the very top of your storefront page.</p>
@@ -203,7 +203,7 @@ export function AgentSettingsTab({ agentProfile }: { agentProfile: any }) {
 
           <div className="space-y-1.5 md:col-span-2">
             <label className="text-xs font-semibold text-foreground">Promo Announcement Alert Text</label>
-            <Input className="h-11 rounded-xl" value={form.store_promo_banner} onChange={(e) => f("store_promo_banner", e.target.value)} placeholder="e.g. ✨ MTN WEEKEND RUSH! MTN 10GB now at GH₵ 11.50 only! Ends Sunday midnight! ⚡" />
+            <Input className="h-10 rounded-lg" value={form.store_promo_banner} onChange={(e) => f("store_promo_banner", e.target.value)} placeholder="e.g. ✨ MTN WEEKEND RUSH! MTN 10GB now at GH₵ 11.50 only! Ends Sunday midnight! ⚡" />
           </div>
 
           <div className="space-y-1.5 md:col-span-2">
@@ -212,7 +212,7 @@ export function AgentSettingsTab({ agentProfile }: { agentProfile: any }) {
               aria-label="Promo Ticker Design Theme"
               value={form.store_promo_banner_style}
               onChange={(e) => f("store_promo_banner_style", e.target.value)}
-              className="h-11 w-full rounded-xl border border-input bg-background px-3 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring"
+              className="h-11 w-full rounded-lg border border-input bg-background px-3 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring"
             >
               <option value="neon-flash">⚡ Neon Flashing Amber & Rose</option>
               <option value="midnight-gold">👑 Midnight Obsidian & Luxury Gold</option>
@@ -221,8 +221,8 @@ export function AgentSettingsTab({ agentProfile }: { agentProfile: any }) {
             </select>
           </div>
 
-          <div className="space-y-1.5 md:col-span-2 pt-4 border-t border-border/40">
-            <h4 className="text-xs font-bold text-foreground uppercase tracking-widest flex items-center gap-1.5">
+          <div className="space-y-1.5 md:col-span-2 pt-4 border-t border-border">
+            <h4 className="text-xs font-bold text-foreground uppercase tracking-wider flex items-center gap-1.5">
               <Paintbrush className="h-4 w-4 text-violet-500" /> Store Font & Dark Mode
             </h4>
             <p className="text-[11px] text-muted-foreground">Choose the font and dark mode for your store. Your brand colour is applied automatically.</p>
@@ -252,14 +252,14 @@ export function AgentSettingsTab({ agentProfile }: { agentProfile: any }) {
                   >
                     <span className="text-sm font-bold block text-foreground">Aa</span>
                     <span className="text-xs font-bold block text-foreground mt-1">{font.label}</span>
-                    <span className="text-[9px] text-muted-foreground mt-0.5 block leading-tight">{font.desc}</span>
+                    <span className="text-[10px] text-muted-foreground mt-0.5 block leading-tight">{font.desc}</span>
                   </button>
                 );
               })}
             </div>
           </div>
 
-          <div className="flex items-center justify-between p-4 bg-secondary/30 border border-border/60 rounded-xl md:col-span-2">
+          <div className="flex items-center justify-between p-4 bg-secondary/30 border border-border rounded-xl md:col-span-2">
             <div>
               <h4 className="font-bold text-foreground text-sm">Force Dark Mode Style</h4>
               <p className="text-xs text-muted-foreground mt-0.5">Toggle storefront default dark mode (overrides client settings).</p>
@@ -274,7 +274,7 @@ export function AgentSettingsTab({ agentProfile }: { agentProfile: any }) {
           </div>
           
           <div className="md:col-span-2 pt-2 space-y-3">
-            <div className="flex items-center justify-between p-4 bg-secondary/30 border border-border/60 rounded-xl">
+            <div className="flex items-center justify-between p-4 bg-secondary/30 border border-border rounded-xl">
               <div>
                 <h4 className="font-bold text-foreground">Draggable WhatsApp Button</h4>
                 <p className="text-xs text-muted-foreground mt-0.5">Show a floating chat button on your public storefront.</p>
@@ -288,7 +288,7 @@ export function AgentSettingsTab({ agentProfile }: { agentProfile: any }) {
               </button>
             </div>
             
-            <div className="flex items-center justify-between p-4 bg-secondary/30 border border-border/60 rounded-xl">
+            <div className="flex items-center justify-between p-4 bg-secondary/30 border border-border rounded-xl">
               <div>
                 <h4 className="font-bold text-foreground">Push Notifications</h4>
                 <p className="text-xs text-muted-foreground mt-0.5">Receive native notifications for new sales even when closed.</p>
@@ -305,7 +305,7 @@ export function AgentSettingsTab({ agentProfile }: { agentProfile: any }) {
           </div>
         </div>
 
-        <Button type="button" className="mt-6 h-11 rounded-xl px-8 font-bold bg-primary text-primary-foreground shadow-float" disabled={saving} onClick={save}>
+        <Button type="button" className="mt-6 h-10 rounded-lg px-8 font-bold bg-primary text-primary-foreground" disabled={saving} onClick={save}>
           {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : "Save Settings"}
         </Button>
       </div>

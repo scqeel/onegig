@@ -393,13 +393,13 @@ export function AgentMarketingTab({ agentProfile }: { agentProfile: any }) {
     <div className="space-y-6 animate-in fade-in duration-300">
       <div className="grid gap-6 lg:grid-cols-[1fr_320px]">
         <div className="space-y-4">
-          <div className="overflow-hidden rounded-3xl border border-border/60 bg-card p-5 md:p-6 shadow-soft">
+          <div className="overflow-hidden rounded-xl border border-border bg-card p-5 md:p-6">
             <h2 className="text-base font-bold text-foreground">Marketing Kit Customizer</h2>
             <p className="text-xs text-muted-foreground mt-0.5">Design beautiful WhatsApp status posters and promotional flyers showcasing your cheap data rates.</p>
 
             <div className="mt-6 space-y-5">
               <div className="space-y-2">
-                <label className="text-xs font-bold text-foreground uppercase tracking-widest">1. Select Poster Aesthetic</label>
+                <label className="text-xs font-bold text-foreground uppercase tracking-wider">1. Select Poster Aesthetic</label>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   {[
                     { id: "obsidian", label: "Obsidian Midnight", color: "bg-slate-900 border-slate-700" },
@@ -422,17 +422,17 @@ export function AgentMarketingTab({ agentProfile }: { agentProfile: any }) {
               </div>
 
               <div className="space-y-2">
-                <label className="text-xs font-bold text-foreground uppercase tracking-widest">2. Tagline Message</label>
+                <label className="text-xs font-bold text-foreground uppercase tracking-wider">2. Tagline Message</label>
                 <Input
                   value={tagline}
                   onChange={e => setTagline(e.target.value)}
                   placeholder="Fast & Affordable Data Bundles"
-                  className="h-11 rounded-xl"
+                  className="h-10 rounded-lg"
                 />
               </div>
 
               <div className="space-y-2">
-                <label className="text-xs font-bold text-foreground uppercase tracking-widest flex items-center justify-between">
+                <label className="text-xs font-bold text-foreground uppercase tracking-wider flex items-center justify-between">
                   <span>3. Featured Bundles (Choose Up To 4)</span>
                   <span className="text-[10px] text-muted-foreground normal-case font-medium">Selected: {selectedBundles.length} / 4</span>
                 </label>
@@ -440,7 +440,7 @@ export function AgentMarketingTab({ agentProfile }: { agentProfile: any }) {
                 {isLoading ? (
                   <div className="py-8 flex justify-center"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>
                 ) : (
-                  <div className="max-h-60 overflow-y-auto border border-border/60 rounded-xl divide-y divide-border/40 p-1 bg-secondary/15">
+                  <div className="max-h-60 overflow-y-auto border border-border rounded-xl divide-y divide-border/40 p-1 bg-secondary/15">
                     {(payload?.bundles ?? []).map((b: any) => {
                       const selected = selectedBundles.includes(b.id);
                       return (
@@ -475,7 +475,7 @@ export function AgentMarketingTab({ agentProfile }: { agentProfile: any }) {
 
               <Button
                 onClick={handleDownload}
-                className="w-full h-12 rounded-xl bg-primary text-primary-foreground hover:bg-primary/90 font-bold shadow-lg"
+                className="w-full h-12 rounded-xl bg-primary text-primary-foreground hover:bg-primary/90 font-bold"
               >
                 Download Poster (PNG)
               </Button>
@@ -483,9 +483,9 @@ export function AgentMarketingTab({ agentProfile }: { agentProfile: any }) {
           </div>
         </div>
 
-        <div className="flex flex-col items-center justify-center p-4 bg-secondary/10 border border-border/60 rounded-3xl min-h-[500px]">
-          <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest mb-3">Live Status Preview</p>
-          <div className="relative w-[270px] h-[480px] rounded-2xl overflow-hidden shadow-2xl border border-border/80">
+        <div className="flex flex-col items-center justify-center p-4 bg-secondary/10 border border-border rounded-xl min-h-[500px]">
+          <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider mb-3">Live Status Preview</p>
+          <div className="relative w-[270px] h-[480px] rounded-xl overflow-hidden border border-border/80">
             <canvas
               ref={canvasRef}
               width={1080}
@@ -497,8 +497,8 @@ export function AgentMarketingTab({ agentProfile }: { agentProfile: any }) {
       </div>
 
       {/* ── BROADCASTER COMMAND CENTER ── */}
-      <div className="overflow-hidden rounded-3xl border border-border/60 bg-card shadow-soft">
-        <div className="border-b border-border/60 bg-primary/5 px-5 py-4 md:px-6">
+      <div className="overflow-hidden rounded-xl border border-border bg-card">
+        <div className="border-b border-border px-5 py-4 md:px-6">
           <h2 className="text-base font-bold text-foreground flex items-center gap-2">
             <Megaphone className="h-4.5 w-4.5 text-rose-500 animate-pulse" /> Live Storefront Broadcaster
           </h2>
@@ -514,7 +514,7 @@ export function AgentMarketingTab({ agentProfile }: { agentProfile: any }) {
                   placeholder="e.g. ✨ Weekend Data Rush!"
                   value={broadcastTitle}
                   onChange={(e) => setBroadcastTitle(e.target.value)}
-                  className="h-11 rounded-xl focus:ring-primary text-foreground"
+                  className="h-10 rounded-lg focus:ring-primary text-foreground"
                   required
                 />
               </div>
@@ -525,7 +525,7 @@ export function AgentMarketingTab({ agentProfile }: { agentProfile: any }) {
                   placeholder="Write your announcement or discount notification here..."
                   value={broadcastMessage}
                   onChange={(e) => setBroadcastMessage(e.target.value)}
-                  className="w-full min-h-[100px] rounded-2xl border border-border bg-transparent px-4 py-3 text-sm outline-none focus:ring-2 focus:ring-primary/20 transition-all resize-none text-foreground"
+                  className="w-full min-h-[100px] rounded-xl border border-border bg-transparent px-4 py-3 text-sm outline-none focus:ring-2 focus:ring-primary/20 transition-all resize-none text-foreground"
                   required
                 />
               </div>
@@ -535,7 +535,7 @@ export function AgentMarketingTab({ agentProfile }: { agentProfile: any }) {
                 <select
                   value={broadcastType}
                   onChange={(e) => setBroadcastType(e.target.value)}
-                  className="h-11 w-full rounded-xl border border-input bg-background px-3 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring"
+                  className="h-11 w-full rounded-lg border border-input bg-background px-3 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring"
                 >
                   <option value="info">Info Announcement (Blue)</option>
                   <option value="success">Success Chime (Green)</option>
@@ -549,7 +549,7 @@ export function AgentMarketingTab({ agentProfile }: { agentProfile: any }) {
                 <select
                   value={broadcastSound}
                   onChange={(e) => setBroadcastSound(e.target.value)}
-                  className="h-11 w-full rounded-xl border border-input bg-background px-3 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring"
+                  className="h-11 w-full rounded-lg border border-input bg-background px-3 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring"
                 >
                   <option value="default">Pop (Default)</option>
                   <option value="success">Chime (Success)</option>
@@ -562,7 +562,7 @@ export function AgentMarketingTab({ agentProfile }: { agentProfile: any }) {
             <Button
               type="submit"
               disabled={isBroadcasting || !broadcastTitle.trim() || !broadcastMessage.trim()}
-              className="mt-2 h-11 px-8 rounded-xl font-bold bg-primary text-primary-foreground shadow-float flex items-center justify-center gap-2"
+              className="mt-2 h-11 px-8 rounded-xl font-bold bg-primary text-primary-foreground flex items-center justify-center gap-2"
             >
               {isBroadcasting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Megaphone className="h-4 w-4" />}
               {isBroadcasting ? "Broadcasting Alert..." : "Send Bulk Broadcast Announcement"}
@@ -572,8 +572,8 @@ export function AgentMarketingTab({ agentProfile }: { agentProfile: any }) {
       </div>
 
       {/* ── LIVE ORDER PROOF WIDGET ── */}
-      <div className="overflow-hidden rounded-3xl border border-border/60 bg-card shadow-soft">
-        <div className="border-b border-border/60 bg-primary/5 px-5 py-4 md:px-6">
+      <div className="overflow-hidden rounded-xl border border-border bg-card">
+        <div className="border-b border-border px-5 py-4 md:px-6">
           <h2 className="text-base font-bold text-foreground flex items-center gap-2">
             <Activity className="h-4.5 w-4.5 text-indigo-400" /> Live Order Proof Widget
           </h2>
@@ -613,14 +613,14 @@ export function AgentMarketingTab({ agentProfile }: { agentProfile: any }) {
 
             <div className="space-y-4">
               <h3 className="text-sm font-bold text-foreground">Live Widget Preview</h3>
-              <div className="rounded-2xl border border-border p-4 bg-secondary/10 flex flex-col gap-3 justify-center min-h-[140px]">
-                <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest">Preview (Green Theme)</p>
+              <div className="rounded-xl border border-border p-4 bg-secondary/10 flex flex-col gap-3 justify-center min-h-[140px]">
+                <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Preview (Green Theme)</p>
                 <iframe
                   src="https://user.datahubgh.com/api/widget/last-mtn-delivered?format=html&theme=green"
                   style={{ width: "100%", height: "60px", border: "none" }}
                   scrolling="no"
                 />
-                <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest mt-2">Preview (Dark Theme)</p>
+                <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider mt-2">Preview (Dark Theme)</p>
                 <iframe
                   src="https://user.datahubgh.com/api/widget/last-mtn-delivered?format=html&theme=dark"
                   style={{ width: "100%", height: "60px", border: "none" }}

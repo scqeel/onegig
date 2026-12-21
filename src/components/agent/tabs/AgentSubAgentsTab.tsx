@@ -162,8 +162,8 @@ export function AgentSubAgentsTab({ agentProfile }: { agentProfile: any }) {
 
   return (
     <div className="space-y-4 animate-in fade-in duration-300">
-      <div className="overflow-hidden rounded-3xl border border-border/60 bg-card shadow-soft">
-        <div className="border-b border-border/60 bg-primary/5 px-5 py-4 md:px-6">
+      <div className="overflow-hidden rounded-xl border border-border bg-card">
+        <div className="border-b border-border px-5 py-4 md:px-6">
           <h2 className="text-base font-bold text-foreground">Sub-Agents</h2>
           <p className="mt-0.5 text-xs text-muted-foreground">Invite and manage your network of sub-agents.</p>
         </div>
@@ -181,7 +181,7 @@ export function AgentSubAgentsTab({ agentProfile }: { agentProfile: any }) {
             </div>
           </div>
 
-          <div className="space-y-3 pt-4 border-t border-border/60">
+          <div className="space-y-3 pt-4 border-t border-border">
             <h3 className="text-sm font-bold text-foreground">Your Network</h3>
             {isLoading ? (
               <div className="flex justify-center py-8">
@@ -196,7 +196,7 @@ export function AgentSubAgentsTab({ agentProfile }: { agentProfile: any }) {
             ) : (
               <div className="space-y-3">
                 {subAgents?.map((sa: any) => (
-                  <div key={sa.id} className="flex items-center justify-between p-3 rounded-xl border border-border/60 bg-secondary/20 hover:border-primary/20 transition-all duration-300">
+                  <div key={sa.id} className="flex items-center justify-between p-3 rounded-xl border border-border bg-secondary/20 hover:border-primary/20 transition-all duration-300">
                     <div>
                       <div className="flex items-center gap-2">
                         <p className="font-bold text-sm text-foreground">{sa.store_name}</p>
@@ -233,7 +233,7 @@ export function AgentSubAgentsTab({ agentProfile }: { agentProfile: any }) {
       </div>
 
       <Dialog open={!!selectedSubAgent} onOpenChange={(open) => { if (!open) setSelectedSubAgent(null); }}>
-        <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto rounded-2xl">
+        <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto rounded-xl">
           <DialogHeader>
             <DialogTitle className="text-lg font-bold text-foreground">Configure Wholesale Overrides</DialogTitle>
             <DialogDescription className="text-xs text-muted-foreground">
@@ -246,10 +246,10 @@ export function AgentSubAgentsTab({ agentProfile }: { agentProfile: any }) {
             <div className="py-12 flex justify-center"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>
           ) : (
             <div className="space-y-4 pt-4">
-              <div className="overflow-hidden rounded-xl border border-border/60 bg-secondary/15">
+              <div className="overflow-hidden rounded-xl border border-border bg-secondary/15">
                 <table className="w-full text-left text-xs">
                   <thead>
-                    <tr className="bg-secondary/40 border-b border-border/50 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                    <tr className="bg-secondary/40 border-b border-border text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
                       <th className="px-4 py-3">Bundle</th>
                       <th className="px-4 py-3">Base Cost</th>
                       <th className="px-4 py-3">Your Sell Price</th>

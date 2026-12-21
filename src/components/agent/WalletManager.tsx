@@ -252,7 +252,7 @@ export const WalletManager = () => {
 
   return (
     <div className="space-y-4 animate-in fade-in zoom-in-95 duration-300">
-      <div className="bg-card border border-border/60 rounded-2xl p-6 shadow-soft">
+      <div className="bg-card border border-border rounded-xl p-6">
         <div className="flex items-center gap-3 mb-2">
           <div className="h-10 w-10 bg-primary/10 rounded-full flex items-center justify-center text-primary">
             <Wallet className="h-5 w-5" />
@@ -270,10 +270,10 @@ export const WalletManager = () => {
         </div>
       </div>
 
-      <div className="bg-card border border-border/60 rounded-2xl p-6 shadow-soft">
+      <div className="bg-card border border-border rounded-xl p-6">
         <div className="flex items-center justify-between mb-4">
           <h3 className="font-bold text-foreground">History</h3>
-          <div className="flex bg-secondary/50 p-1 rounded-xl border border-border/40">
+          <div className="flex bg-secondary/50 p-1 rounded-xl border border-border">
             <button 
               onClick={() => setHistoryTab("transactions")}
               className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all ${historyTab === "transactions" ? "bg-background shadow-sm text-foreground" : "text-muted-foreground hover:text-foreground"}`}
@@ -451,7 +451,7 @@ export const WalletManager = () => {
                         <InputOTPSlot
                           key={i}
                           index={i}
-                          className="h-12 w-10 rounded-lg border border-border bg-background text-lg font-bold shadow-soft transition-all focus-visible:border-primary focus-visible:ring-4 focus-visible:ring-primary/20"
+                          className="h-12 w-10 rounded-lg border border-border bg-background text-lg font-bold transition-all focus-visible:border-primary focus-visible:ring-4 focus-visible:ring-primary/20"
                         />
                       ))}
                     </InputOTPGroup>

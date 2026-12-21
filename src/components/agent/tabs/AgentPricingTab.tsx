@@ -198,14 +198,14 @@ export function AgentPricingTab({ agentProfile, userId }: { agentProfile: any; u
     <div className="space-y-6 animate-in fade-in duration-300">
       
       {/* ── HEADER BANNER ── */}
-      <div className="overflow-hidden rounded-3xl border border-border/60 bg-gradient-to-br from-card via-card to-secondary/30 p-6 shadow-soft">
+      <div className="overflow-hidden rounded-xl border border-border bg-gradient-to-br from-card via-card to-secondary/30 p-6">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
             <div className="flex items-center gap-2">
               <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-primary/10 text-primary border border-primary/20">
                 <Tag className="h-4 w-4" />
               </span>
-              <h2 className="text-xl font-bold tracking-tight text-foreground">Storefront Pricing & Profit Margins</h2>
+              <h2 className="text-base font-semibold text-foreground">Your prices and profit</h2>
             </div>
             <p className="mt-1 text-xs text-muted-foreground max-w-2xl">
               Control exactly how much you charge for each data bundle on your store link. You keep <strong>100% of the profit margin</strong> between your wholesale cost and selling price.
@@ -225,7 +225,7 @@ export function AgentPricingTab({ agentProfile, userId }: { agentProfile: any; u
             </a>
 
             <Button
-              className="h-10 px-6 rounded-xl bg-primary font-bold text-xs shadow-soft transition-all hover:scale-[1.02] active:scale-[0.98] gap-2"
+              className="h-10 px-6 rounded-xl bg-primary font-bold text-xs transition-all hover:scale-[1.02] active:scale-[0.98] gap-2"
               onClick={saveAllPrices}
               disabled={saving}
             >
@@ -237,7 +237,7 @@ export function AgentPricingTab({ agentProfile, userId }: { agentProfile: any; u
       </div>
 
       {/* ── BULK MARKUP QUICK TOOL ── */}
-      <div className="overflow-hidden rounded-2xl border border-border/60 bg-card p-5 shadow-soft">
+      <div className="overflow-hidden rounded-xl border border-border bg-card p-5">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-500/10 text-amber-500 border border-amber-500/20">
@@ -311,10 +311,10 @@ export function AgentPricingTab({ agentProfile, userId }: { agentProfile: any; u
       </div>
 
       {/* ── BUNDLE PRICING TABLE ── */}
-      <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-soft space-y-4">
+      <div className="overflow-hidden rounded-xl border border-border bg-card space-y-4">
         
         {/* Search & Network Selector */}
-        <div className="border-b border-border bg-secondary/30 p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className="border-b border-border p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="flex bg-secondary/70 p-1 rounded-xl border border-border shrink-0">
             <button
               onClick={() => setActiveNetworkFilter("all")}
@@ -407,7 +407,7 @@ export function AgentPricingTab({ agentProfile, userId }: { agentProfile: any; u
                         <div className="font-mono font-bold text-xs text-muted-foreground">
                           {formatGHS(cost)}
                         </div>
-                        <span className="text-[9px] uppercase font-bold text-muted-foreground/60 tracking-wider">Base Cost</span>
+                        <span className="text-[10px] uppercase font-bold text-muted-foreground/60 tracking-wider">Base Cost</span>
                       </td>
 
                       {/* Selling Price Input */}
@@ -429,7 +429,7 @@ export function AgentPricingTab({ agentProfile, userId }: { agentProfile: any; u
                           />
                         </div>
                         {isUnderpriced && (
-                          <span className="text-[9px] font-bold text-rose-500 mt-1 block">
+                          <span className="text-[10px] font-bold text-rose-500 mt-1 block">
                             ⚠️ Selling below wholesale cost!
                           </span>
                         )}
@@ -450,7 +450,7 @@ export function AgentPricingTab({ agentProfile, userId }: { agentProfile: any; u
                             +{formatGHS(Math.max(0, profit))} ({profitPercent}%)
                           </span>
                         </div>
-                        <span className="text-[9px] text-muted-foreground font-medium mt-0.5 block">per purchase</span>
+                        <span className="text-[10px] text-muted-foreground font-medium mt-0.5 block">per purchase</span>
                       </td>
 
                       {/* Visible Toggle */}
@@ -486,7 +486,7 @@ export function AgentPricingTab({ agentProfile, userId }: { agentProfile: any; u
           </div>
 
           <Button
-            className="h-10 px-6 rounded-xl bg-primary font-bold text-xs shadow-soft transition-all hover:scale-[1.02] active:scale-[0.98] gap-2"
+            className="h-10 px-6 rounded-xl bg-primary font-bold text-xs transition-all hover:scale-[1.02] active:scale-[0.98] gap-2"
             onClick={saveAllPrices}
             disabled={saving}
           >

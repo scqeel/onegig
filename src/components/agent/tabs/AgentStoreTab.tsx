@@ -2,9 +2,10 @@ import { useState, useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Activity, Check, CheckCircle2, ChevronRight, Clock, Copy,
-  ExternalLink, Eye, Gift, Loader2, ShoppingCart, Store,
+  ExternalLink, Eye, Gift, Link2, Loader2, MessageCircle, ShoppingCart, Store,
   TrendingUp, Users,
 } from "lucide-react";
+import { AdminPanel, AdminStatTile } from "@/components/admin/ui/AdminUi";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -223,142 +224,101 @@ export function AgentStoreTab({ agentProfile, userId }: { agentProfile: any; use
     ? Math.round((totalSuccesses / totalVisitors) * 100) 
     : 0;
 
+  const funnelSteps = [
+    { label: "Page views", description: "People who opened your store", value: totalViews, ratioLabel: "Baseline" },
+    {
+      label: "Checkouts started",
+      description: "Picked a bundle and began paying",
+      value: totalCheckouts,
+      ratioLabel: totalViews > 0 ? `${Math.round((totalCheckouts / totalViews) * 100)}% of views` : "—",
+    },
+    {
+      label: "Purchases",
+      description: "Payments that went through",
+      value: totalSuccesses,
+      ratioLabel: totalCheckouts > 0 ? `${Math.round((totalSuccesses / totalCheckouts) * 100)}% of checkouts` : "—",
+    },
+  ];
+  const largestFunnelValue = Math.max(1, ...funnelSteps.map((funnelStep) => funnelStep.value));
+
   return (
-    <div className="space-y-4 animate-in fade-in duration-300">
-      {/* ── STORE TRAFFIC ANALYTICS HUB ── */}
-      <div className="overflow-hidden rounded-3xl border border-border/60 bg-card shadow-soft">
-        <div className="border-b border-border/60 bg-secondary/40 px-5 py-4 md:px-6 flex items-center justify-between">
-          <div>
-            <h2 className="text-base font-bold text-foreground flex items-center gap-2">
-              <Activity className="h-4.5 w-4.5 text-rose-500" /> Live Storefront Traffic Analytics
-            </h2>
-            <p className="mt-0.5 text-xs text-muted-foreground">Monitor storefront traffic, conversion funnel, and live visitor activity.</p>
+    <div className="space-y-4 md:space-y-5">
+      <AdminPanel title="Your store link" description="Customers buy straight from this link; no sign-up needed." icon={Link2}>
+        <div className="flex flex-col gap-2 px-5 pb-5 sm:flex-row sm:items-center">
+          <div className="min-w-0 flex-1 truncate rounded-lg border border-border bg-secondary/50 px-3 py-2 font-mono text-sm text-foreground">
+            {storeUrl}
           </div>
-          <span className="rounded-full bg-emerald-500/10 px-2.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-emerald-500 flex items-center gap-1">
-            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-ping" /> Realtime
-          </span>
-        </div>
-
-        <div className="p-5 md:p-6 space-y-6">
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-            <div className="p-4 rounded-2xl bg-secondary/30 border border-border/40">
-              <div className="flex items-center gap-2 text-muted-foreground text-xs font-semibold uppercase tracking-wider">
-                <Users className="h-3.5 w-3.5 text-primary" /> Unique Visitors
-              </div>
-              <p className="mt-2 text-2xl font-bold text-foreground tabular-nums">{loadingAnalytics ? "..." : totalVisitors}</p>
-            </div>
-            
-            <div className="p-4 rounded-2xl bg-secondary/30 border border-border/40">
-              <div className="flex items-center gap-2 text-muted-foreground text-xs font-semibold uppercase tracking-wider">
-                <Eye className="h-3.5 w-3.5 text-blue-500" /> Total Page Views
-              </div>
-              <p className="mt-2 text-2xl font-bold text-foreground tabular-nums">{loadingAnalytics ? "..." : totalViews}</p>
-            </div>
-
-            <div className="p-4 rounded-2xl bg-secondary/30 border border-border/40">
-              <div className="flex items-center gap-2 text-muted-foreground text-xs font-semibold uppercase tracking-wider">
-                <ShoppingCart className="h-3.5 w-3.5 text-amber-500" /> Checkout Started
-              </div>
-              <p className="mt-2 text-2xl font-bold text-foreground tabular-nums">{loadingAnalytics ? "..." : totalCheckouts}</p>
-            </div>
-
-            <div className="p-4 rounded-2xl bg-secondary/30 border border-border/40">
-              <div className="flex items-center gap-2 text-muted-foreground text-xs font-semibold uppercase tracking-wider">
-                <TrendingUp className="h-3.5 w-3.5 text-emerald-500" /> Conversion Rate
-              </div>
-              <p className="mt-2 text-2xl font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">{loadingAnalytics ? "..." : `${checkoutConversion}%`}</p>
-            </div>
-          </div>
-
-          <div className="space-y-3">
-            <h3 className="text-xs font-bold text-foreground uppercase tracking-widest">Storefront Conversion Funnel</h3>
-            <div className="flex flex-col md:flex-row items-stretch gap-4">
-              <div className="flex-1 rounded-2xl border border-blue-500/20 bg-blue-500/5 p-5 flex flex-col justify-between relative overflow-hidden group hover:bg-blue-500/10 transition-all shadow-sm">
-                <div className="flex items-center gap-2 mb-3">
-                  <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-500/20 text-blue-500">
-                    <Eye className="h-4 w-4" />
-                  </div>
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-blue-600 dark:text-blue-400">1. Awareness</span>
-                </div>
-                <div>
-                  <p className="text-2xl font-bold text-foreground tabular-nums">{totalViews}</p>
-                  <p className="text-xs text-muted-foreground">Storefront Page Views</p>
-                </div>
-                <div className="mt-4 text-[10px] font-bold text-blue-500">100% Baseline</div>
-              </div>
-
-              <div className="hidden md:flex items-center justify-center text-muted-foreground/30">
-                <ChevronRight className="h-6 w-6" />
-              </div>
-
-              <div className="flex-1 rounded-2xl border border-amber-500/20 bg-amber-500/5 p-5 flex flex-col justify-between relative overflow-hidden group hover:bg-amber-500/10 transition-all shadow-sm">
-                <div className="flex items-center gap-2 mb-3">
-                  <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-500/20 text-amber-500">
-                    <ShoppingCart className="h-4 w-4" />
-                  </div>
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400">2. Intent</span>
-                </div>
-                <div>
-                  <p className="text-2xl font-bold text-foreground tabular-nums">{totalCheckouts}</p>
-                  <p className="text-xs text-muted-foreground">Checkout Initiations</p>
-                </div>
-                <div className="mt-4 text-[10px] font-bold text-amber-500">
-                  {totalViews > 0 ? `${Math.round((totalCheckouts / totalViews) * 100)}%` : "0%"} Conversion
-                </div>
-              </div>
-
-              <div className="hidden md:flex items-center justify-center text-muted-foreground/30">
-                <ChevronRight className="h-6 w-6" />
-              </div>
-
-              <div className="flex-1 rounded-2xl border border-emerald-500/20 bg-emerald-500/5 p-5 flex flex-col justify-between relative overflow-hidden group hover:bg-emerald-500/10 transition-all shadow-sm">
-                <div className="flex items-center gap-2 mb-3">
-                  <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-500/20 text-emerald-500">
-                    <CheckCircle2 className="h-4 w-4" />
-                  </div>
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">3. Purchase</span>
-                </div>
-                <div>
-                  <p className="text-2xl font-bold text-foreground tabular-nums">{totalSuccesses}</p>
-                  <p className="text-xs text-muted-foreground">Successful Orders</p>
-                </div>
-                <div className="mt-4 text-[10px] font-bold text-emerald-500">
-                  {totalCheckouts > 0 ? `${Math.round((totalSuccesses / totalCheckouts) * 100)}%` : "0%"} checkout-to-sale
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Store link */}
-      <div className="overflow-hidden rounded-3xl border border-border/60 bg-card shadow-soft">
-        <div className="border-b border-border/60 bg-secondary/40 px-5 py-4 md:px-6 flex items-center justify-between">
-          <div>
-            <h2 className="text-base font-bold text-foreground">Store Link & Customer Sharing</h2>
-            <p className="mt-0.5 text-xs text-muted-foreground">Share this link — customers buy directly without signing up.</p>
-          </div>
-        </div>
-        <div className="p-5 md:p-6 space-y-4">
-          <div className="flex items-center gap-2">
-            <div className="flex-1 truncate rounded-xl border border-border bg-secondary/40 px-3 py-2.5 font-mono text-sm text-muted-foreground">
-              {storeUrl}
-            </div>
-            <Button type="button" variant="outline" size="sm" className="h-10 shrink-0 rounded-xl px-3" onClick={copyUrl}>
-              {copied ? <Check className="h-4 w-4 text-green-500" /> : <Copy className="h-4 w-4" />}
+          <div className="flex gap-2">
+            <Button type="button" variant="outline" className="h-9 flex-1 rounded-lg sm:flex-none" onClick={copyUrl}>
+              {copied ? <Check className="mr-1.5 h-4 w-4 text-emerald-600" /> : <Copy className="mr-1.5 h-4 w-4" />}
+              {copied ? "Copied" : "Copy"}
             </Button>
-            <a
-              href={storeUrl}
-              target="_blank"
-              rel="noreferrer"
-              aria-label="Open store in new tab"
-              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-border hover:bg-secondary/60 transition-colors"
-            >
-              <ExternalLink className="h-4 w-4" />
-            </a>
+            <Button asChild variant="outline" className="h-9 flex-1 rounded-lg sm:flex-none">
+              <a href={storeUrl} target="_blank" rel="noreferrer">
+                <ExternalLink className="mr-1.5 h-4 w-4" /> Open
+              </a>
+            </Button>
+            <Button asChild className="h-9 flex-1 rounded-lg sm:flex-none">
+              <a
+                href={`https://wa.me/?text=${encodeURIComponent(`Buy data and airtime from ${agentProfile.store_name}: ${storeUrl}`)}`}
+                target="_blank"
+                rel="noreferrer"
+              >
+                <MessageCircle className="mr-1.5 h-4 w-4" /> Share
+              </a>
+            </Button>
           </div>
         </div>
+      </AdminPanel>
+
+      <div className="grid grid-cols-2 gap-3 md:gap-4 xl:grid-cols-4">
+        <AdminStatTile label="Unique visitors" value={loadingAnalytics ? "…" : totalVisitors.toLocaleString()} icon={Users} tone="primary" />
+        <AdminStatTile label="Page views" value={loadingAnalytics ? "…" : totalViews.toLocaleString()} icon={Eye} />
+        <AdminStatTile label="Checkouts started" value={loadingAnalytics ? "…" : totalCheckouts.toLocaleString()} icon={ShoppingCart} />
+        <AdminStatTile
+          label="Conversion"
+          value={loadingAnalytics ? "…" : `${checkoutConversion}%`}
+          icon={TrendingUp}
+          tone="success"
+          hint="Purchases per unique visitor"
+        />
       </div>
+
+      <AdminPanel
+        title="Conversion funnel"
+        description="All-time storefront activity"
+        icon={Activity}
+        actions={
+          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" /> Live
+          </span>
+        }
+      >
+        <div className="space-y-4 px-5 pb-5">
+          {funnelSteps.map((funnelStep, funnelStepIndex) => (
+            <div key={funnelStep.label}>
+              <div className="mb-1.5 flex items-end justify-between gap-3">
+                <span className="min-w-0">
+                  <span className="block text-sm font-medium text-foreground">
+                    {funnelStepIndex + 1}. {funnelStep.label}
+                  </span>
+                  <span className="block text-xs text-muted-foreground">{funnelStep.description}</span>
+                </span>
+                <span className="shrink-0 text-right">
+                  <span className="block font-display text-lg font-bold tabular-nums text-foreground">{funnelStep.value.toLocaleString()}</span>
+                  <span className="block text-xs text-muted-foreground">{funnelStep.ratioLabel}</span>
+                </span>
+              </div>
+              <div className="h-2.5 overflow-hidden rounded-full bg-secondary">
+                <div
+                  className="h-full rounded-full bg-primary transition-[width] duration-700"
+                  style={{ width: `${Math.max(funnelStep.value > 0 ? 2 : 0, (funnelStep.value / largestFunnelValue) * 100)}%` }}
+                />
+              </div>
+            </div>
+          ))}
+        </div>
+      </AdminPanel>
     </div>
   );
 }

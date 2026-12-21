@@ -1,170 +1,150 @@
 import { useQuery } from "@tanstack/react-query";
-import { Award, Loader2, Trophy, Zap } from "lucide-react";
+import { Award, Medal, Trophy, Zap } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
+import { formatGHS } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import {
+  AdminBadge,
+  AdminEmptyState,
+  AdminListSkeleton,
+  AdminPanel,
+  AdminStatTile,
+  adminTable,
+  type AdminTone,
+} from "@/components/admin/ui/AdminUi";
+
+interface LeaderboardEntry {
+  id: string;
+  store_name: string;
+  store_slug: string;
+  count: number;
+  volume: number;
+}
+
+interface ResellerTier {
+  name: string;
+  nextTierName: string;
+  minimumSales: number;
+  nextTierSales: number;
+  tone: AdminTone;
+}
+
+const WEEKLY_BOOSTER_TARGET_SALES = 30;
+
+const RESELLER_TIERS: ResellerTier[] = [
+  { name: "Elite", nextTierName: "Elite", minimumSales: 1000, nextTierSales: 1000, tone: "danger" },
+  { name: "Platinum", nextTierName: "Elite", minimumSales: 200, nextTierSales: 1000, tone: "info" },
+  { name: "Gold", nextTierName: "Platinum", minimumSales: 50, nextTierSales: 200, tone: "warning" },
+  { name: "Silver", nextTierName: "Gold", minimumSales: 10, nextTierSales: 50, tone: "neutral" },
+  { name: "Bronze", nextTierName: "Silver", minimumSales: 0, nextTierSales: 10, tone: "neutral" },
+];
+
+function resellerTierForSales(salesCount: number) {
+  return RESELLER_TIERS.find((resellerTier) => salesCount >= resellerTier.minimumSales) ?? RESELLER_TIERS[RESELLER_TIERS.length - 1];
+}
+
+function tierProgressPercent(salesCount: number, resellerTier: ResellerTier) {
+  if (resellerTier.nextTierSales <= resellerTier.minimumSales) return 100;
+  const progressRatio = (salesCount - resellerTier.minimumSales) / (resellerTier.nextTierSales - resellerTier.minimumSales);
+  return Math.min(100, Math.max(0, Math.round(progressRatio * 100)));
+}
+
+function ProgressBar({ percent }: { percent: number }) {
+  return (
+    <div className="h-2 overflow-hidden rounded-full bg-secondary">
+      <div className="h-full rounded-full bg-primary transition-[width] duration-700" style={{ width: `${percent}%` }} />
+    </div>
+  );
+}
 
 export function AgentLeaderboardTab({ agentProfile }: { agentProfile: any }) {
-  const { data: leaderboard, isLoading } = useQuery({
+  const { data: leaderboardEntries, isLoading } = useQuery({
     queryKey: ["agent-leaderboard"],
     queryFn: async () => {
-      const { data, error } = await supabase.rpc("get_agent_leaderboard");
+      // The RPC is missing from the generated Supabase types, so its result is typed here.
+      const { data: leaderboardRows, error } = await (supabase.rpc as any)("get_agent_leaderboard");
       if (error) throw error;
-      return data;
+      return ((leaderboardRows ?? []) as LeaderboardEntry[]).map((leaderboardRow) => ({
+        ...leaderboardRow,
+        count: Number(leaderboardRow.count ?? 0),
+        volume: Number(leaderboardRow.volume ?? 0),
+      }));
     },
   });
 
-  const getTier = (salesCount: number) => {
-    if (salesCount >= 1000) return { name: "Elite Reseller", nextTier: "Ultimate Champion", min: 1000, max: 9999, color: "text-rose-500 dark:text-rose-400", bg: "bg-rose-500/10", border: "border-rose-500/20", glow: "shadow-rose-500/10", badge: "👑 Elite" };
-    if (salesCount >= 200) return { name: "Platinum Reseller", nextTier: "Elite Reseller", min: 200, max: 1000, color: "text-cyan-500 dark:text-cyan-400", bg: "bg-cyan-500/10", border: "border-cyan-500/20", glow: "shadow-cyan-500/10", badge: "💎 Platinum" };
-    if (salesCount >= 50) return { name: "Gold Reseller", nextTier: "Platinum Reseller", min: 50, max: 200, color: "text-yellow-500 dark:text-yellow-400", bg: "bg-yellow-500/10", border: "border-yellow-500/20", glow: "shadow-yellow-500/10", badge: "🏆 Gold" };
-    if (salesCount >= 10) return { name: "Silver Reseller", nextTier: "Gold Reseller", min: 10, max: 50, color: "text-slate-400 dark:text-slate-300", bg: "bg-slate-500/10", border: "border-slate-500/20", glow: "shadow-slate-500/10", badge: "⭐ Silver" };
-    return { name: "Bronze Reseller", nextTier: "Silver Reseller", min: 0, max: 10, color: "text-amber-600 dark:text-amber-500", bg: "bg-amber-600/10", border: "border-amber-600/20", glow: "shadow-amber-600/10", badge: "🥉 Bronze" };
-  };
-
-  const myStats = (leaderboard ?? []).find((x) => x.id === agentProfile.id) || { count: 0, volume: 0 };
-  const myRankIndex = (leaderboard ?? []).findIndex((x) => x.id === agentProfile.id);
-  const myRank = myRankIndex !== -1 ? myRankIndex + 1 : "—";
-  const tier = getTier(myStats.count);
-  const progress = Math.min(100, Math.round(((myStats.count - tier.min) / (tier.max - tier.min)) * 100));
+  const rankedAgents = leaderboardEntries ?? [];
+  const myRankIndex = rankedAgents.findIndex((rankedAgent) => rankedAgent.id === agentProfile.id);
+  const myStats = myRankIndex >= 0 ? rankedAgents[myRankIndex] : { count: 0, volume: 0 };
+  const myTier = resellerTierForSales(myStats.count);
+  const myTierProgress = tierProgressPercent(myStats.count, myTier);
+  const salesToNextTier = Math.max(0, myTier.nextTierSales - myStats.count);
+  const boosterProgress = Math.min(100, Math.round((myStats.count / WEEKLY_BOOSTER_TARGET_SALES) * 100));
 
   return (
-    <div className="space-y-5 animate-in fade-in slide-in-from-bottom-4 duration-500">
-      {/* ── Dashboard Hero Banner with rich gold gamification gradient ── */}
-      <div className="relative overflow-hidden rounded-[2rem] border border-amber-500/20 bg-gradient-to-br from-amber-500/15 via-yellow-500/5 to-transparent p-6 sm:p-8">
-        <div className="pointer-events-none absolute inset-0 opacity-[0.03]"
-          style={{
-            backgroundImage:
-              "repeating-linear-gradient(0deg,transparent,transparent 22px,currentColor 22px,currentColor 23px)," +
-              "repeating-linear-gradient(90deg,transparent,transparent 22px,currentColor 22px,currentColor 23px)",
-          }}
-        />
-        <div className="relative flex flex-col gap-6 sm:flex-row sm:items-center sm:justify-between">
-          <div className="space-y-2">
-            <div className="inline-flex items-center gap-2 rounded-xl bg-amber-500/15 px-3.5 py-1 text-amber-600 dark:text-amber-500">
-              <Trophy className="h-4 w-4 fill-amber-500/20" />
-              <span className="text-[10px] font-bold uppercase tracking-widest">Reseller Championship</span>
-            </div>
-            <h2 className="text-2xl sm:text-3xl font-bold text-foreground tracking-tight">Agent Leaderboard</h2>
-            <p className="max-w-md text-xs sm:text-sm text-muted-foreground leading-relaxed">
-              Compete with other reselling agents, boost your sales volume, rank up your reseller tier, and unlock high-tier VIP cashback rewards!
-            </p>
-          </div>
-          <div className="flex shrink-0 items-center gap-4 bg-background/40 backdrop-blur-md border border-border/50 rounded-2xl p-4 shadow-soft">
-            <div className="text-center px-2">
-              <p className="text-[9px] font-bold uppercase tracking-widest text-muted-foreground">Your Rank</p>
-              <p className="text-2xl font-bold text-amber-500 tabular-nums">#{myRank}</p>
-            </div>
-            <div className="w-px h-8 bg-border" />
-            <div className="text-center px-2">
-              <p className="text-[9px] font-bold uppercase tracking-widest text-muted-foreground">Reseller Tier</p>
-              <p className={cn("text-sm font-bold uppercase", tier.color)}>{tier.name}</p>
-            </div>
-          </div>
-        </div>
-        <div className="absolute -right-8 -top-8 h-40 w-40 rounded-full bg-amber-500/10 blur-3xl" />
-        <div className="absolute bottom-0 right-24 h-20 w-20 rounded-full bg-yellow-500/5 blur-2xl" />
+    <div className="space-y-4 md:space-y-5">
+      <div className="grid grid-cols-2 gap-3 md:gap-4 xl:grid-cols-4">
+        <AdminStatTile label="Your rank" value={myRankIndex >= 0 ? `#${myRankIndex + 1}` : "—"} icon={Trophy} tone="warning" hint={`of ${rankedAgents.length.toLocaleString()} agents`} />
+        <AdminStatTile label="Reseller tier" value={myTier.name} icon={Award} tone={myTier.tone} />
+        <AdminStatTile label="Delivered sales" value={myStats.count.toLocaleString()} icon={Medal} />
+        <AdminStatTile label="Sales volume" value={formatGHS(myStats.volume)} icon={Zap} tone="primary" />
       </div>
 
-      {/* ── Gamified Tier Progress Card ── */}
-      <div className="overflow-hidden rounded-3xl border border-border/60 bg-card p-5 shadow-soft">
-        <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-          <div className="flex-1 space-y-1.5">
-            <div className="flex items-center gap-2">
-              <Award className="h-5 w-5 text-primary" />
-              <h3 className="text-sm font-bold text-foreground">Reseller Badge Leveling</h3>
-            </div>
-            <p className="text-xs text-muted-foreground">
-              You have completed <span className="font-bold text-foreground">{myStats.count} sales</span> (GH₵{myStats.volume.toFixed(2)} volume). You are currently a <span className={cn("font-bold", tier.color)}>{tier.name}</span>.
-            </p>
+      <AdminPanel title="Tier progress" description="Tiers are based on your delivered sales." icon={Award}>
+        <div className="px-5 pb-5">
+          <div className="mb-2 flex items-center justify-between text-xs text-muted-foreground">
+            <span className="font-medium text-foreground">{myTier.name}</span>
+            <span className="tabular-nums">{myTierProgress}%</span>
+            <span>{myTier.nextTierName}</span>
           </div>
-          <div className="w-full md:w-72 space-y-2">
-            <div className="flex justify-between text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
-              <span>{tier.name}</span>
-              <span>{progress}%</span>
-              <span>{tier.nextTier}</span>
-            </div>
-            <div className="h-3 w-full bg-secondary/50 rounded-full overflow-hidden border border-border/40 p-0.5">
-              <div 
-                className="h-full rounded-full transition-all duration-1000 bg-primary relative shadow-glow"
-                style={{ width: `${progress}%` }}
-              >
-                <div className="absolute inset-0 bg-white/20 animate-pulse" />
-              </div>
-            </div>
-            <p className="text-[10px] text-right text-muted-foreground/80 font-medium">
-              {tier.max - myStats.count} more sales to reach {tier.nextTier}!
-            </p>
-          </div>
+          <ProgressBar percent={myTierProgress} />
+          <p className="mt-2 text-xs text-muted-foreground">
+            {salesToNextTier > 0
+              ? `${salesToNextTier.toLocaleString()} more delivered sales to reach ${myTier.nextTierName}.`
+              : "You're at the top tier."}
+          </p>
         </div>
-      </div>
+      </AdminPanel>
 
-      {/* ── Leaderboard Table + Challenge Grid ── */}
-      <div className="grid gap-5 lg:grid-cols-3">
-        <div className="overflow-hidden rounded-3xl border border-border/60 bg-card shadow-soft lg:col-span-2">
-          <div className="border-b border-border/60 bg-secondary/30 px-5 py-4 flex items-center justify-between">
-            <div>
-              <h3 className="text-sm font-bold text-foreground">Top Performing Resellers</h3>
-              <p className="text-[10px] text-muted-foreground mt-0.5">Ranked by complete Reseller Sales Volume (delivered orders)</p>
-            </div>
-            <span className="rounded-full bg-amber-500/10 px-2.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-amber-500 flex items-center gap-1">
-              <span className="h-1.5 w-1.5 rounded-full bg-amber-500 animate-pulse" /> Live Stats
-            </span>
-          </div>
-
+      <div className="grid gap-4 md:gap-5 lg:grid-cols-3">
+        <AdminPanel divided className="lg:col-span-2" title="Top resellers" description="Ranked by delivered sales volume">
           {isLoading ? (
-            <div className="flex items-center justify-center py-20">
-              <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+            <div className="p-5">
+              <AdminListSkeleton rowCount={6} />
             </div>
+          ) : rankedAgents.length === 0 ? (
+            <AdminEmptyState icon={Trophy} title="No rankings yet" description="Rankings appear once agents complete sales." />
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
+            <div className={adminTable.wrapper}>
+              <table className={`${adminTable.table} min-w-[520px]`}>
                 <thead>
-                  <tr className="border-b border-border/50 text-left text-xs text-muted-foreground">
-                    <th className="px-5 py-3 font-bold uppercase tracking-widest text-center w-16">Rank</th>
-                    <th className="px-5 py-3 font-bold uppercase tracking-widest">Reseller Store</th>
-                    <th className="px-5 py-3 font-bold uppercase tracking-widest text-center">Sales</th>
-                    <th className="px-5 py-3 font-bold uppercase tracking-widest text-right">Volume</th>
-                    <th className="px-5 py-3 font-bold uppercase tracking-widest text-center">Badge</th>
+                  <tr className={adminTable.headRow}>
+                    <th className={`${adminTable.headCell} w-16`}>Rank</th>
+                    <th className={adminTable.headCell}>Store</th>
+                    <th className={`${adminTable.headCell} text-right`}>Sales</th>
+                    <th className={`${adminTable.headCell} text-right`}>Volume</th>
+                    <th className={adminTable.headCell}>Tier</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-border/30">
-                  {leaderboard?.map((agent: any, idx: number) => {
-                    const rank = idx + 1;
-                    const isMe = agent.id === agentProfile.id;
-                    const agentTier = getTier(agent.count);
-                    
+                <tbody className={adminTable.body}>
+                  {rankedAgents.map((rankedAgent, rankIndex) => {
+                    const isCurrentAgent = rankedAgent.id === agentProfile.id;
+                    const agentTier = resellerTierForSales(rankedAgent.count);
                     return (
-                      <tr 
-                        key={agent.id} 
-                        className={cn(
-                          "transition-colors hover:bg-secondary/20",
-                          isMe ? "bg-primary/5 hover:bg-primary/10 border-l-4 border-l-primary" : ""
-                        )}
-                      >
-                        <td className="px-5 py-3.5 text-center font-bold tabular-nums">
-                          {rank === 1 ? "👑 1" : rank === 2 ? "🥈 2" : rank === 3 ? "🥉 3" : `#${rank}`}
+                      <tr key={rankedAgent.id} className={cn(adminTable.row, isCurrentAgent && "bg-primary/[0.06] hover:bg-primary/10")}>
+                        <td className={`${adminTable.cell} font-semibold tabular-nums text-foreground`}>
+                          {rankIndex < 3 ? ["🥇", "🥈", "🥉"][rankIndex] : `#${rankIndex + 1}`}
                         </td>
-                        <td className="px-5 py-3.5">
-                          <div className="font-bold text-foreground">
-                            {agent.store_name}{" "}
-                            {isMe && (
-                              <span className="ml-1.5 rounded bg-primary/15 px-1.5 py-0.5 text-[8px] font-bold uppercase text-primary tracking-wide">
-                                You
-                              </span>
-                            )}
-                          </div>
-                          <p className="text-[10px] text-muted-foreground mt-0.5">/store/{agent.store_slug}</p>
-                        </td>
-                        <td className="px-5 py-3.5 text-center font-bold tabular-nums text-muted-foreground">
-                          {agent.count}
-                        </td>
-                        <td className="px-5 py-3.5 text-right font-bold tabular-nums text-foreground">
-                          GH₵{agent.volume.toFixed(2)}
-                        </td>
-                        <td className="px-5 py-3.5 text-center">
-                          <span className={cn("inline-block rounded-md border px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider", agentTier.bg, agentTier.color, agentTier.border)}>
-                            {agentTier.badge}
+                        <td className={adminTable.cell}>
+                          <span className="flex items-center gap-1.5 font-medium text-foreground">
+                            {rankedAgent.store_name}
+                            {isCurrentAgent && <AdminBadge tone="primary">You</AdminBadge>}
                           </span>
+                          <span className="block text-xs text-muted-foreground">/store/{rankedAgent.store_slug}</span>
+                        </td>
+                        <td className={`${adminTable.cell} text-right tabular-nums text-muted-foreground`}>{rankedAgent.count.toLocaleString()}</td>
+                        <td className={`${adminTable.cell} text-right font-semibold tabular-nums text-foreground`}>{formatGHS(rankedAgent.volume)}</td>
+                        <td className={adminTable.cell}>
+                          <AdminBadge tone={agentTier.tone}>{agentTier.name}</AdminBadge>
                         </td>
                       </tr>
                     );
@@ -173,46 +153,27 @@ export function AgentLeaderboardTab({ agentProfile }: { agentProfile: any }) {
               </table>
             </div>
           )}
-        </div>
+        </AdminPanel>
 
-        <div className="space-y-4">
-          <div className="overflow-hidden rounded-3xl border border-border/60 bg-card p-5 shadow-soft relative">
-            <div className="absolute right-0 top-0 w-24 h-24 rounded-full bg-violet-500/10 blur-xl pointer-events-none" />
-            <div className="flex items-center gap-2 mb-3">
-              <Zap className="h-4.5 w-4.5 text-violet-500" />
-              <h4 className="font-bold text-foreground text-sm">Active Weekly Reseller Booster</h4>
-            </div>
-            <p className="text-xs text-muted-foreground leading-relaxed">
-              Complete at least <span className="font-bold text-foreground">30 delivered sales</span> this week to unlock an extra <span className="font-bold text-green-500">GH₵50 cash boost</span> directly into your reseller wallet!
-            </p>
-            <div className="mt-4 space-y-2">
-              <div className="flex justify-between text-[10px] font-bold text-muted-foreground">
-                <span>Progress: {myStats.count} / 30</span>
-                <span>{Math.min(100, Math.round((myStats.count / 30) * 100))}%</span>
+        <div className="space-y-4 md:space-y-5">
+          <AdminPanel title="Weekly booster" description={`Reach ${WEEKLY_BOOSTER_TARGET_SALES} delivered sales for a GH₵50 wallet bonus.`} icon={Zap}>
+            <div className="px-5 pb-5">
+              <div className="mb-2 flex justify-between text-xs text-muted-foreground">
+                <span>
+                  {myStats.count.toLocaleString()} / {WEEKLY_BOOSTER_TARGET_SALES} sales
+                </span>
+                <span className="tabular-nums">{boosterProgress}%</span>
               </div>
-              <div className="h-2 w-full bg-secondary/50 rounded-full overflow-hidden border border-border/40">
-                <div 
-                  className="h-full rounded-full transition-all duration-1000 bg-violet-500"
-                  style={{ width: `${Math.min(100, Math.round((myStats.count / 30) * 100))}%` }}
-                />
-              </div>
+              <ProgressBar percent={boosterProgress} />
             </div>
-            <div className="mt-4 flex items-center justify-between text-[10px] font-semibold text-muted-foreground border-t border-border/40 pt-3">
-              <span>Time remaining: 3 days</span>
-              <span className="text-green-500 font-bold uppercase tracking-wider">GH₵50 Reward</span>
-            </div>
-          </div>
+          </AdminPanel>
 
-          <div className="overflow-hidden rounded-3xl border border-border/60 bg-card p-5 shadow-soft relative">
-            <div className="absolute right-0 top-0 w-24 h-24 rounded-full bg-amber-500/10 blur-xl pointer-events-none" />
-            <div className="flex items-center gap-2 mb-3">
-              <Trophy className="h-4.5 w-4.5 text-amber-500" />
-              <h4 className="font-bold text-foreground text-sm">Monthly Volume Champion</h4>
-            </div>
-            <p className="text-xs text-muted-foreground leading-relaxed">
-              The agent who achieves the highest reseller volume (GHS) at the end of the month will be crowned the **Volume Champion** and receive a <span className="font-bold text-green-500">GH₵500 mega cash prize!</span>
+          <AdminPanel title="Monthly volume champion" icon={Trophy}>
+            <p className="px-5 pb-5 text-xs leading-relaxed text-muted-foreground">
+              The agent with the highest sales volume at month end is crowned Volume Champion and wins a{" "}
+              <span className="font-semibold text-foreground">GH₵500</span> cash prize.
             </p>
-          </div>
+          </AdminPanel>
         </div>
       </div>
     </div>

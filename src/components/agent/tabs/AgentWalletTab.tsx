@@ -1,16 +1,26 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowUpRight, CheckCircle2, Clock, Loader2, RotateCcw, TrendingUp, Wallet } from "lucide-react";
+import { ArrowUpRight, Banknote, Clock, Loader2, RotateCcw, TrendingUp, Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { WalletManager } from "@/components/agent/WalletManager";
-import { StatusBadge } from "@/components/agent/tabs/AgentTransactionsTab";
+import {
+  AdminBadge,
+  AdminEmptyState,
+  AdminFieldLabel,
+  AdminPanel,
+  AdminStatTile,
+  AdminStatusBadge,
+  adminInputClassName,
+} from "@/components/admin/ui/AdminUi";
 import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
 import { formatGHS, timeAgo } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 const MOMO_NETWORKS = ["MTN", "Telecel", "AirtelTigo"] as const;
+const MINIMUM_WITHDRAWAL_GHS = 50;
+const LEDGER_ROW_LIMIT = 40;
+const OVERRIDE_DESCRIPTION_PATTERN = /override|network|recruiter|sub-agent|downline/i;
 
 export function AgentWalletTab({ userId }: { userId: string }) {
   const { toast } = useToast();
@@ -85,7 +95,7 @@ export function AgentWalletTab({ userId }: { userId: string }) {
       toast({ title: "Enter a valid amount", variant: "destructive" }); 
       return; 
     }
-    if (amt < 50) { 
+    if (amt < MINIMUM_WITHDRAWAL_GHS) { 
       toast({ title: "Minimum withdrawal is GH₵ 50.00", description: "You need at least GH₵ 50.00 to request a payout.", variant: "destructive" }); 
       return; 
     }
@@ -125,6 +135,7 @@ export function AgentWalletTab({ userId }: { userId: string }) {
       toast({ title: "Withdrawal requested! 🎉", description: `GH₵ ${amt.toFixed(2)} will be sent to ${momoNetwork} ${momoNumber} within 24 hours.` });
       setAmount(""); setMomoNumber(""); setMomoName(""); setMomoNetwork("");
       qc.invalidateQueries({ queryKey: ["agent-wallet"] });
+      qc.invalidateQueries({ queryKey: ["agent-wallet-balance"] });
     } catch (err: any) {
       toast({ title: "Withdrawal failed", description: err.message, variant: "destructive" });
     } finally {
@@ -132,219 +143,198 @@ export function AgentWalletTab({ userId }: { userId: string }) {
     }
   };
 
+  const availableBalance = Number(walletData?.balance ?? 0);
+
   return (
-    <div className="space-y-4 animate-in fade-in duration-300">
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="relative overflow-hidden rounded-3xl border border-border/60 bg-card p-5 shadow-soft">
-          <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-widest text-muted-foreground">
-            <Wallet className="h-3.5 w-3.5 text-primary" /> Available Balance
-          </div>
-          <p className={cn("mt-2.5 text-3xl font-bold tabular-nums", (walletData?.balance ?? 0) < 0 ? "text-rose-500" : "text-foreground")}>
-            {isLoading ? "…" : formatGHS(walletData?.balance ?? 0)}
-          </p>
-          <p className="mt-1 text-xs text-muted-foreground">Ready to withdraw</p>
-        </div>
-
-        <div className="relative overflow-hidden rounded-3xl border border-sky-500/25 bg-card p-5 shadow-soft">
-          <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-widest text-sky-600 dark:text-sky-400">
-            <Clock className="h-3.5 w-3.5" /> Pending Profit
-          </div>
-          <p className="mt-2.5 text-3xl font-bold tabular-nums text-foreground">
-            {isLoading ? "…" : formatGHS(walletData?.pendingProfit ?? 0)}
-          </p>
-          <p className="mt-1 text-xs text-muted-foreground">
-            {walletData?.pendingOrdersCount
+    <div className="space-y-4 md:space-y-5">
+      <div className="grid grid-cols-2 gap-3 md:gap-4 xl:grid-cols-4">
+        <AdminStatTile
+          label="Available balance"
+          value={isLoading ? "…" : formatGHS(availableBalance)}
+          icon={Wallet}
+          tone={availableBalance < 0 ? "danger" : "primary"}
+          hint="Ready to withdraw"
+        />
+        <AdminStatTile
+          label="Pending profit"
+          value={isLoading ? "…" : formatGHS(walletData?.pendingProfit ?? 0)}
+          icon={Clock}
+          tone="info"
+          hint={
+            walletData?.pendingOrdersCount
               ? `${walletData.pendingOrdersCount} processing · unlocks on delivery`
-              : "Unlocks automatically on delivery"}
-          </p>
-        </div>
+              : "Unlocks automatically on delivery"
+          }
+        />
+        <AdminStatTile
+          label="Confirmed profit"
+          value={isLoading ? "…" : formatGHS(walletData?.confirmedEarnings ?? 0)}
+          icon={TrendingUp}
+          tone="success"
+          hint="Earned on delivered orders"
+        />
+        <AdminStatTile
+          label="Total withdrawn"
+          value={isLoading ? "…" : formatGHS(walletData?.totalWithdrawn ?? 0)}
+          icon={ArrowUpRight}
+          hint="Paid and pending cashouts"
+        />
+      </div>
 
-        <div className="relative overflow-hidden rounded-3xl border border-emerald-500/25 bg-card p-5 shadow-soft">
-          <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-widest text-emerald-600 dark:text-emerald-400">
-            <TrendingUp className="h-3.5 w-3.5" /> Confirmed Profit
+      <div className="grid gap-4 md:gap-5 xl:grid-cols-2">
+        <AdminPanel divided title="Cash out to MoMo" description={`Minimum ${formatGHS(MINIMUM_WITHDRAWAL_GHS)} · paid within 24 hours`} icon={Banknote}>
+          <div className="grid gap-4 p-5 sm:grid-cols-2">
+            <div>
+              <div className="mb-1.5 flex items-center justify-between">
+                <AdminFieldLabel htmlFor="withdrawal-amount">Amount (GHS)</AdminFieldLabel>
+                {availableBalance > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setAmount(String(availableBalance))}
+                    className="mb-1.5 text-xs font-semibold text-primary hover:underline"
+                  >
+                    Max {formatGHS(availableBalance)}
+                  </button>
+                )}
+              </div>
+              <input
+                id="withdrawal-amount"
+                type="number"
+                min={MINIMUM_WITHDRAWAL_GHS}
+                inputMode="decimal"
+                placeholder="e.g. 100"
+                value={amount}
+                onChange={(changeEvent) => setAmount(changeEvent.target.value)}
+                className={adminInputClassName}
+              />
+            </div>
+            <div>
+              <AdminFieldLabel htmlFor="withdrawal-network">MoMo network</AdminFieldLabel>
+              <select
+                id="withdrawal-network"
+                value={momoNetwork}
+                onChange={(changeEvent) => setMomoNetwork(changeEvent.target.value)}
+                className={adminInputClassName}
+              >
+                <option value="">Select network</option>
+                {MOMO_NETWORKS.map((momoNetworkName) => (
+                  <option key={momoNetworkName} value={momoNetworkName}>
+                    {momoNetworkName}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <AdminFieldLabel htmlFor="withdrawal-number">MoMo number</AdminFieldLabel>
+              <input
+                id="withdrawal-number"
+                type="tel"
+                inputMode="tel"
+                placeholder="024 000 0000"
+                value={momoNumber}
+                onChange={(changeEvent) => setMomoNumber(changeEvent.target.value)}
+                className={adminInputClassName}
+              />
+            </div>
+            <div>
+              <AdminFieldLabel htmlFor="withdrawal-name">Account name</AdminFieldLabel>
+              <input
+                id="withdrawal-name"
+                placeholder="Name on the MoMo account"
+                value={momoName}
+                onChange={(changeEvent) => setMomoName(changeEvent.target.value)}
+                className={adminInputClassName}
+              />
+            </div>
+            <Button type="button" className="h-10 rounded-lg font-semibold sm:col-span-2" disabled={busy} onClick={requestWithdrawal}>
+              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : "Request withdrawal"}
+            </Button>
           </div>
-          <p className="mt-2.5 text-3xl font-bold tabular-nums text-foreground">
-            {isLoading ? "…" : formatGHS(walletData?.confirmedEarnings ?? 0)}
-          </p>
-          <p className="mt-1 text-xs text-muted-foreground">Verified delivered earnings</p>
-        </div>
+        </AdminPanel>
 
-        <div className="relative overflow-hidden rounded-3xl border border-border/60 bg-card p-5 shadow-soft">
-          <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-widest text-muted-foreground">
-            <ArrowUpRight className="h-3.5 w-3.5 text-amber-500" /> Total Withdrawn
-          </div>
-          <p className="mt-2.5 text-3xl font-bold tabular-nums text-foreground">
-            {isLoading ? "…" : formatGHS(walletData?.totalWithdrawn ?? 0)}
-          </p>
-          <p className="mt-1 text-xs text-muted-foreground">Paid &amp; pending cashouts</p>
-        </div>
+        <AdminPanel divided title="Withdrawal history" icon={ArrowUpRight}>
+          {(walletData?.withdrawals?.length ?? 0) === 0 ? (
+            <AdminEmptyState icon={Banknote} title="No withdrawals yet" description="Your cashouts will show here." />
+          ) : (
+            <ul className="max-h-[360px] divide-y divide-border overflow-y-auto">
+              {(walletData?.withdrawals as any[]).map((withdrawal) => {
+                const isReturned = withdrawal.status === "reversed" || withdrawal.status === "rejected";
+                return (
+                  <li key={withdrawal.id} className="space-y-2 px-5 py-3">
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="min-w-0">
+                        <span className="block font-semibold tabular-nums text-foreground">{formatGHS(withdrawal.amount)}</span>
+                        <span className="block truncate text-xs text-muted-foreground">
+                          {withdrawal.momo_network} · {withdrawal.momo_number} · {withdrawal.momo_name}
+                        </span>
+                      </span>
+                      <span className="shrink-0 text-right">
+                        {withdrawal.status === "reversed" ? (
+                          <AdminBadge className="bg-purple-500/10 text-purple-600 dark:text-purple-400">
+                            Reversed
+                          </AdminBadge>
+                        ) : (
+                          <AdminStatusBadge status={withdrawal.status} />
+                        )}
+                        <span className="mt-1 block text-xs text-muted-foreground">{timeAgo(withdrawal.created_at)}</span>
+                      </span>
+                    </div>
+                    {(isReturned || withdrawal.admin_note) && (
+                      <div className="rounded-lg border border-border bg-secondary/40 px-3 py-1.5 text-xs text-muted-foreground">
+                        <span className="font-semibold text-foreground">
+                          {isReturned ? "Returned to wallet" : "Admin note"}
+                          {withdrawal.admin_note ? ": " : ""}
+                        </span>
+                        {withdrawal.admin_note
+                          ? withdrawal.admin_note
+                          : "The locked funds have been restored to your available wallet balance."}
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </AdminPanel>
       </div>
 
       <WalletManager />
 
-      <div className="overflow-hidden rounded-3xl border border-border/60 bg-card shadow-soft">
-        <div className="border-b border-border/60 bg-secondary/30 px-5 py-4 md:px-6">
-          <h2 className="text-base font-bold text-foreground">Request Withdrawal</h2>
-          <p className="mt-0.5 text-xs text-muted-foreground">Minimum GHS 50 · Processed within 24 hours.</p>
-        </div>
-        <div className="p-5 md:p-6">
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between">
-                <label className="text-xs font-semibold text-foreground">Amount (GHS)</label>
-                {walletData?.balance != null && walletData.balance > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setAmount(String(walletData.balance))}
-                    className="text-[11px] font-bold text-primary hover:underline cursor-pointer"
-                  >
-                    Max ({formatGHS(walletData.balance)})
-                  </button>
-                )}
-              </div>
-              <Input type="number" min="50" className="h-11 rounded-xl" placeholder="e.g. 100" value={amount} onChange={(e) => setAmount(e.target.value)} />
-            </div>
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-foreground">MoMo Network</label>
-              <select
-                aria-label="MoMo Network"
-                value={momoNetwork}
-                onChange={(e) => setMomoNetwork(e.target.value)}
-                className="h-11 w-full rounded-xl border border-input bg-background px-3 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring"
-              >
-                <option value="">Select network</option>
-                {MOMO_NETWORKS.map((n) => <option key={n} value={n}>{n}</option>)}
-              </select>
-            </div>
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-foreground">MoMo Number</label>
-              <Input type="tel" inputMode="tel" className="h-11 rounded-xl" placeholder="024 000 0000" value={momoNumber} onChange={(e) => setMomoNumber(e.target.value)} />
-            </div>
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-foreground">Account Name</label>
-              <Input className="h-11 rounded-xl" placeholder="Name on MoMo account" value={momoName} onChange={(e) => setMomoName(e.target.value)} />
-            </div>
-          </div>
-          <Button type="button" className="mt-5 h-11 rounded-xl px-8 font-bold bg-primary text-primary-foreground shadow-float" disabled={busy} onClick={requestWithdrawal}>
-            {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : "Request Withdrawal"}
-          </Button>
-        </div>
-      </div>
-
       {(walletData?.earningRows?.length ?? 0) > 0 && (
-        <div className="overflow-hidden rounded-3xl border border-border/60 bg-card shadow-soft">
-          <div className="border-b border-border/60 bg-secondary/30 px-5 py-4 md:px-6">
-            <h3 className="text-base font-bold text-foreground">Profit Ledger Breakdown</h3>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              Every verified order commission (credited once per delivered order).
-            </p>
-          </div>
-          <div className="max-h-80 space-y-2 overflow-y-auto p-5 md:p-6">
-            {(walletData?.earningRows ?? []).slice(0, 40).map((tx: any) => {
-              const isReversed = tx.status === "reversed" || tx.status === "failed";
-              const isOverride = /override|network|recruiter|sub-agent|downline/i.test(String(tx.description || ""));
+        <AdminPanel divided title="Profit ledger" description="One credit per delivered order. Overrides come from your sub-agents' sales." icon={TrendingUp}>
+          <ul className="max-h-[420px] divide-y divide-border overflow-y-auto">
+            {(walletData?.earningRows ?? []).slice(0, LEDGER_ROW_LIMIT).map((ledgerEntry: any) => {
+              const isReversed = ledgerEntry.status === "reversed" || ledgerEntry.status === "failed";
+              const isOverride = OVERRIDE_DESCRIPTION_PATTERN.test(String(ledgerEntry.description || ""));
               return (
-                <div
-                  key={tx.id}
-                  className={cn(
-                    "flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-xs",
-                    isReversed
-                      ? "border-border/50 bg-secondary/20 opacity-65"
-                      : "border-border/60 bg-background",
-                  )}
-                >
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className={cn("font-bold", isReversed ? "line-through text-muted-foreground" : "text-foreground")}>
-                        {tx.description || "Order profit"}
+                <li key={ledgerEntry.id} className={cn("flex items-center justify-between gap-3 px-5 py-3", isReversed && "opacity-60")}>
+                  <span className="min-w-0">
+                    <span className="flex flex-wrap items-center gap-1.5">
+                      <span className={cn("text-sm font-medium", isReversed ? "text-muted-foreground line-through" : "text-foreground")}>
+                        {ledgerEntry.description || "Order profit"}
                       </span>
-                      <span
-                        className={cn(
-                          "rounded-full px-2 py-0.5 text-[9px] font-bold uppercase",
-                          isOverride
-                            ? "bg-violet-500/15 text-violet-600 dark:text-violet-300"
-                            : "bg-emerald-500/15 text-emerald-600 dark:text-emerald-300",
-                        )}
-                      >
-                        {isOverride ? "Override" : "Direct"}
-                      </span>
-                    </div>
-                    <p className="mt-0.5 text-[11px] text-muted-foreground">{timeAgo(tx.created_at)}</p>
-                  </div>
-                  <div className="flex items-center gap-2.5">
-                    <span
-                      className={cn(
-                        "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase",
-                        isReversed
-                          ? "bg-rose-500/15 text-rose-500"
-                          : "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400",
+                      <AdminBadge tone={isOverride ? "info" : "success"}>{isOverride ? "Override" : "Direct"}</AdminBadge>
+                      {isReversed && (
+                        <AdminBadge tone="danger">
+                          <RotateCcw className="h-3 w-3" /> Reversed
+                        </AdminBadge>
                       )}
-                    >
-                      {isReversed ? <RotateCcw className="h-2.5 w-2.5" /> : <CheckCircle2 className="h-2.5 w-2.5" />}
-                      {isReversed ? "Reversed" : "Confirmed"}
                     </span>
-                    <span
-                      className={cn(
-                        "font-mono text-sm font-extrabold tabular-nums",
-                        isReversed ? "line-through text-muted-foreground" : "text-emerald-600 dark:text-emerald-400",
-                      )}
-                    >
-                      +{formatGHS(Math.abs(Number(tx.amount || 0)))}
-                    </span>
-                  </div>
-                </div>
+                    <span className="mt-0.5 block text-xs text-muted-foreground">{timeAgo(ledgerEntry.created_at)}</span>
+                  </span>
+                  <span
+                    className={cn(
+                      "shrink-0 text-sm font-semibold tabular-nums",
+                      isReversed ? "text-muted-foreground line-through" : "text-emerald-600 dark:text-emerald-400",
+                    )}
+                  >
+                    +{formatGHS(Math.abs(Number(ledgerEntry.amount || 0)))}
+                  </span>
+                </li>
               );
             })}
-          </div>
-        </div>
-      )}
-
-      {(walletData?.withdrawals?.length ?? 0) > 0 && (
-        <div className="overflow-hidden rounded-3xl border border-border/60 bg-card shadow-soft">
-          <div className="border-b border-border/60 bg-secondary/30 px-5 py-4 md:px-6">
-            <h3 className="text-base font-bold text-foreground">Withdrawal History</h3>
-          </div>
-          <div className="space-y-2 p-5 md:p-6">
-            {(walletData?.withdrawals as any[]).map((w) => {
-              const isReturned = w.status === "reversed" || w.status === "rejected";
-              return (
-                <div
-                  key={w.id}
-                  className={cn(
-                    "flex flex-col gap-2 rounded-xl border p-4 transition-colors",
-                    isReturned
-                      ? "border-purple-500/25 bg-purple-500/[0.04]"
-                      : "border-border/60 bg-secondary/20 hover:bg-secondary/40",
-                  )}
-                >
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className="font-bold text-foreground">{formatGHS(w.amount)}</p>
-                      <p className="text-xs text-muted-foreground">
-                        {w.momo_network} · {w.momo_number} · {w.momo_name}
-                      </p>
-                    </div>
-                    <div className="shrink-0 text-right">
-                      <StatusBadge status={w.status} />
-                      <p className="mt-1.5 text-xs text-muted-foreground">{timeAgo(w.created_at)}</p>
-                    </div>
-                  </div>
-                  {(isReturned || w.admin_note) && (
-                    <div className="rounded-lg border border-border/50 bg-background/70 px-3 py-2 text-xs text-muted-foreground">
-                      <span className="font-semibold text-foreground">
-                        {isReturned ? "Returned to wallet" : "Admin note"}
-                        {w.admin_note ? ": " : ""}
-                      </span>
-                      {w.admin_note
-                        ? w.admin_note
-                        : "The locked funds have been restored to your available wallet balance."}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </div>
+          </ul>
+        </AdminPanel>
       )}
     </div>
   );

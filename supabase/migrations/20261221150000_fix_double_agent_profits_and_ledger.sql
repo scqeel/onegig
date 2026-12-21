@@ -74,6 +74,8 @@ AS $$
 $$;
 
 -- 6. Single-Source-of-Truth Atomic Commission Distributor & Auto-Reversal Engine
+DROP FUNCTION IF EXISTS public.distribute_order_commissions(UUID);
+
 CREATE OR REPLACE FUNCTION public.distribute_order_commissions(p_order_id UUID)
 RETURNS void
 LANGUAGE plpgsql

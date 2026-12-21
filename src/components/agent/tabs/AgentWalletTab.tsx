@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Loader2, TrendingUp, Wallet } from "lucide-react";
+import { ArrowUpRight, CheckCircle2, Clock, Loader2, RotateCcw, TrendingUp, Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { WalletManager } from "@/components/agent/WalletManager";
@@ -8,6 +8,7 @@ import { StatusBadge } from "@/components/agent/tabs/AgentTransactionsTab";
 import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
 import { formatGHS, timeAgo } from "@/lib/format";
+import { cn } from "@/lib/utils";
 
 const MOMO_NETWORKS = ["MTN", "Telecel", "AirtelTigo"] as const;
 
@@ -23,14 +24,56 @@ export function AgentWalletTab({ userId }: { userId: string }) {
   const { data: walletData, isLoading } = useQuery({
     queryKey: ["agent-wallet", userId],
     queryFn: async () => {
-      const [balRes, earningsRes, withdrawalsRes] = await Promise.all([
+      const [balRes, earningsRes, withdrawalsRes, agentRes] = await Promise.all([
         supabase.rpc("get_wallet_balance", { _user_id: userId }),
-        supabase.from("wallet_transactions").select("amount").eq("user_id", userId).eq("type", "earning").eq("status", "completed"),
-        supabase.from("withdrawals").select("id, amount, momo_number, momo_name, momo_network, status, created_at").eq("user_id", userId).order("created_at", { ascending: false }).limit(500),
+        supabase
+          .from("wallet_transactions")
+          .select("id, amount, status, description, related_order_id, created_at")
+          .eq("user_id", userId)
+          .eq("type", "earning")
+          .order("created_at", { ascending: false })
+          .limit(200),
+        supabase
+          .from("withdrawals")
+          .select("id, amount, momo_number, momo_name, momo_network, status, created_at")
+          .eq("user_id", userId)
+          .order("created_at", { ascending: false })
+          .limit(500),
+        supabase.from("agent_profiles").select("id").eq("user_id", userId).maybeSingle(),
       ]);
+
+      let pendingProfit = 0;
+      let pendingOrdersCount = 0;
+      if (agentRes.data?.id) {
+        const { data: procOrders } = await supabase
+          .from("orders")
+          .select("agent_profit")
+          .eq("agent_id", agentRes.data.id)
+          .eq("payment_status", "paid")
+          .eq("status", "processing");
+        pendingOrdersCount = (procOrders ?? []).length;
+        pendingProfit = (procOrders ?? []).reduce((s: number, o: any) => s + Number(o.agent_profit ?? 0), 0);
+      }
+
       const balance = Number(balRes.data ?? 0);
-      const totalRevenue = (earningsRes.data ?? []).reduce((s: number, r: any) => s + Number(r.amount), 0);
-      return { balance, totalRevenue, withdrawals: withdrawalsRes.data ?? [] };
+      const earningRows = (earningsRes.data ?? []) as any[];
+      const confirmedEarnings = earningRows
+        .filter((r) => r.status === "completed")
+        .reduce((s, r) => s + Math.abs(Number(r.amount || 0)), 0);
+      const withdrawals = (withdrawalsRes.data ?? []) as any[];
+      const totalWithdrawn = withdrawals
+        .filter((w) => w.status === "paid" || w.status === "pending" || w.status === "approved")
+        .reduce((s, w) => s + Math.abs(Number(w.amount || 0)), 0);
+
+      return {
+        balance,
+        confirmedEarnings,
+        pendingProfit,
+        pendingOrdersCount,
+        totalWithdrawn,
+        earningRows,
+        withdrawals,
+      };
     },
   });
 
@@ -91,22 +134,49 @@ export function AgentWalletTab({ userId }: { userId: string }) {
 
   return (
     <div className="space-y-4 animate-in fade-in duration-300">
-      <div className="grid gap-4 sm:grid-cols-2">
-        <div className="relative overflow-hidden rounded-3xl border border-border/60 bg-card p-6 shadow-soft">
-          <div className="relative">
-            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-muted-foreground">
-              <Wallet className="h-3.5 w-3.5" /> Available Balance
-            </div>
-            <p className="mt-3 text-4xl font-bold text-foreground">{isLoading ? "…" : formatGHS(walletData?.balance ?? 0)}</p>
-            <p className="mt-1 text-xs text-muted-foreground">Ready to withdraw</p>
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="relative overflow-hidden rounded-3xl border border-border/60 bg-card p-5 shadow-soft">
+          <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-widest text-muted-foreground">
+            <Wallet className="h-3.5 w-3.5 text-primary" /> Available Balance
           </div>
+          <p className={cn("mt-2.5 text-3xl font-bold tabular-nums", (walletData?.balance ?? 0) < 0 ? "text-rose-500" : "text-foreground")}>
+            {isLoading ? "…" : formatGHS(walletData?.balance ?? 0)}
+          </p>
+          <p className="mt-1 text-xs text-muted-foreground">Ready to withdraw</p>
         </div>
-        <div className="relative overflow-hidden rounded-3xl border border-border/60 bg-card p-6 shadow-soft">
-          <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-muted-foreground">
-            <TrendingUp className="h-3.5 w-3.5" /> Lifetime Wallet Earnings
+
+        <div className="relative overflow-hidden rounded-3xl border border-sky-500/25 bg-card p-5 shadow-soft">
+          <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-widest text-sky-600 dark:text-sky-400">
+            <Clock className="h-3.5 w-3.5" /> Pending Profit
           </div>
-          <p className="mt-3 text-4xl font-bold text-foreground">{isLoading ? "…" : formatGHS(walletData?.totalRevenue ?? 0)}</p>
-          <p className="mt-1 text-xs text-muted-foreground">All-time earnings</p>
+          <p className="mt-2.5 text-3xl font-bold tabular-nums text-foreground">
+            {isLoading ? "…" : formatGHS(walletData?.pendingProfit ?? 0)}
+          </p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {walletData?.pendingOrdersCount
+              ? `${walletData.pendingOrdersCount} processing · unlocks on delivery`
+              : "Unlocks automatically on delivery"}
+          </p>
+        </div>
+
+        <div className="relative overflow-hidden rounded-3xl border border-emerald-500/25 bg-card p-5 shadow-soft">
+          <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-widest text-emerald-600 dark:text-emerald-400">
+            <TrendingUp className="h-3.5 w-3.5" /> Confirmed Profit
+          </div>
+          <p className="mt-2.5 text-3xl font-bold tabular-nums text-foreground">
+            {isLoading ? "…" : formatGHS(walletData?.confirmedEarnings ?? 0)}
+          </p>
+          <p className="mt-1 text-xs text-muted-foreground">Verified delivered earnings</p>
+        </div>
+
+        <div className="relative overflow-hidden rounded-3xl border border-border/60 bg-card p-5 shadow-soft">
+          <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-widest text-muted-foreground">
+            <ArrowUpRight className="h-3.5 w-3.5 text-amber-500" /> Total Withdrawn
+          </div>
+          <p className="mt-2.5 text-3xl font-bold tabular-nums text-foreground">
+            {isLoading ? "…" : formatGHS(walletData?.totalWithdrawn ?? 0)}
+          </p>
+          <p className="mt-1 text-xs text-muted-foreground">Paid &amp; pending cashouts</p>
         </div>
       </div>
 
@@ -160,6 +230,74 @@ export function AgentWalletTab({ userId }: { userId: string }) {
           </Button>
         </div>
       </div>
+
+      {(walletData?.earningRows?.length ?? 0) > 0 && (
+        <div className="overflow-hidden rounded-3xl border border-border/60 bg-card shadow-soft">
+          <div className="border-b border-border/60 bg-secondary/30 px-5 py-4 md:px-6">
+            <h3 className="text-base font-bold text-foreground">Profit Ledger Breakdown</h3>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              Every verified order commission (credited once per delivered order).
+            </p>
+          </div>
+          <div className="max-h-80 space-y-2 overflow-y-auto p-5 md:p-6">
+            {(walletData?.earningRows ?? []).slice(0, 40).map((tx: any) => {
+              const isReversed = tx.status === "reversed" || tx.status === "failed";
+              const isOverride = /override|network|recruiter|sub-agent|downline/i.test(String(tx.description || ""));
+              return (
+                <div
+                  key={tx.id}
+                  className={cn(
+                    "flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-xs",
+                    isReversed
+                      ? "border-border/50 bg-secondary/20 opacity-65"
+                      : "border-border/60 bg-background",
+                  )}
+                >
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className={cn("font-bold", isReversed ? "line-through text-muted-foreground" : "text-foreground")}>
+                        {tx.description || "Order profit"}
+                      </span>
+                      <span
+                        className={cn(
+                          "rounded-full px-2 py-0.5 text-[9px] font-bold uppercase",
+                          isOverride
+                            ? "bg-violet-500/15 text-violet-600 dark:text-violet-300"
+                            : "bg-emerald-500/15 text-emerald-600 dark:text-emerald-300",
+                        )}
+                      >
+                        {isOverride ? "Override" : "Direct"}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 text-[11px] text-muted-foreground">{timeAgo(tx.created_at)}</p>
+                  </div>
+                  <div className="flex items-center gap-2.5">
+                    <span
+                      className={cn(
+                        "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase",
+                        isReversed
+                          ? "bg-rose-500/15 text-rose-500"
+                          : "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400",
+                      )}
+                    >
+                      {isReversed ? <RotateCcw className="h-2.5 w-2.5" /> : <CheckCircle2 className="h-2.5 w-2.5" />}
+                      {isReversed ? "Reversed" : "Confirmed"}
+                    </span>
+                    <span
+                      className={cn(
+                        "font-mono text-sm font-extrabold tabular-nums",
+                        isReversed ? "line-through text-muted-foreground" : "text-emerald-600 dark:text-emerald-400",
+                      )}
+                    >
+                      +{formatGHS(Math.abs(Number(tx.amount || 0)))}
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {(walletData?.withdrawals?.length ?? 0) > 0 && (
         <div className="overflow-hidden rounded-3xl border border-border/60 bg-card shadow-soft">

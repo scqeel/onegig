@@ -256,11 +256,13 @@ async function fulfillOrder(admin: ReturnType<typeof createClient>, payment: any
       bundle_id: bundle ? bundle.id : null,
       agent_id: agentId || null,
       parent_agent_id: parentAgentId || null,
+      grandparent_agent_id: grandparentAgentId || null,
       source,
       base_price: basePrice,
       sell_price: sellPrice,
       agent_profit: agentProfit,
       parent_agent_profit: parentAgentProfit,
+      grandparent_agent_profit: grandparentAgentProfit,
       status: "processing",
       payment_status: "paid",
       payment_reference: paymentReference || null,
@@ -345,91 +347,39 @@ async function fulfillOrder(admin: ReturnType<typeof createClient>, payment: any
     })
     .eq("id", order.id);
 
+  // Commissions & in-app notifications are atomically credited by DB trigger trg_auto_distribute_commissions
+  // once status = 'delivered'. Only dispatch Web Push here if already delivered synchronously.
   if (delivery.ok && finalStatus === "delivered") {
     if (agentId && agentProfit > 0) {
       const { data: agentRow } = await admin.from("agent_profiles").select("user_id").eq("id", agentId).maybeSingle();
       if (agentRow?.user_id) {
-        await admin.from("wallet_transactions").insert({
-          user_id: agentRow.user_id,
-          type: "earning",
-          amount: agentProfit,
-          status: "completed",
-          related_order_id: order.id,
-          description: `Profit from order ${order.reference}`,
-        });
-        
-        await admin.from("app_notifications").insert({
-          title: "New Store Sale!",
-          message: `You earned GHS ${agentProfit.toFixed(2)} profit from a sale of ${bundle?.size_label || "bundle"} to ${recipient}.`,
-          type: "success",
-          sound_name: "paystack",
-          target_user_id: agentRow.user_id,
-          is_global: false
-        });
-        
         await sendWebPushNotification(admin, agentRow.user_id, {
           title: "New Store Sale!",
           message: `You earned GHS ${agentProfit.toFixed(2)} profit from a sale of ${bundle?.size_label || "bundle"} to ${recipient}.`,
-          url: "/agent"
-        });
+          url: "/agent",
+        }).catch((err) => console.error("Agent push error:", err));
       }
     }
 
     if (parentAgentId && parentAgentProfit > 0) {
       const { data: parentAgentRow } = await admin.from("agent_profiles").select("user_id").eq("id", parentAgentId).maybeSingle();
       if (parentAgentRow?.user_id) {
-        await admin.from("wallet_transactions").insert({
-          user_id: parentAgentRow.user_id,
-          type: "earning",
-          amount: parentAgentProfit,
-          status: "completed",
-          related_order_id: order.id,
-          description: `Network profit from sub-agent order ${order.reference}`,
-        });
-        
-        await admin.from("app_notifications").insert({
-          title: "Sub-Agent Sale!",
-          message: `You earned GHS ${parentAgentProfit.toFixed(2)} network profit from a sale of ${bundle?.size_label || "bundle"}.`,
-          type: "success",
-          sound_name: "paystack",
-          target_user_id: parentAgentRow.user_id,
-          is_global: false
-        });
-        
         await sendWebPushNotification(admin, parentAgentRow.user_id, {
           title: "Sub-Agent Sale!",
           message: `You earned GHS ${parentAgentProfit.toFixed(2)} network profit from a sale of ${bundle?.size_label || "bundle"}.`,
-          url: "/agent"
-        });
+          url: "/agent",
+        }).catch((err) => console.error("Parent agent push error:", err));
       }
     }
 
     if (grandparentAgentId && grandparentAgentProfit > 0) {
       const { data: grandparentAgentRow } = await admin.from("agent_profiles").select("user_id").eq("id", grandparentAgentId).maybeSingle();
       if (grandparentAgentRow?.user_id) {
-        await admin.from("wallet_transactions").insert({
-          user_id: grandparentAgentRow.user_id,
-          type: "earning",
-          amount: grandparentAgentProfit,
-          status: "completed",
-          related_order_id: order.id,
-          description: `Grandparent Recruiter profit from downline order ${order.reference}`,
-        });
-        
-        await admin.from("app_notifications").insert({
-          title: "Downline Recruiter Earning!",
-          message: `You earned GHS ${grandparentAgentProfit.toFixed(2)} grandparent recruiter profit from a downline purchase.`,
-          type: "success",
-          sound_name: "paystack",
-          target_user_id: grandparentAgentRow.user_id,
-          is_global: false
-        });
-        
         await sendWebPushNotification(admin, grandparentAgentRow.user_id, {
           title: "Downline Recruiter Earning!",
           message: `You earned GHS ${grandparentAgentProfit.toFixed(2)} grandparent recruiter profit from a downline purchase.`,
-          url: "/agent"
-        });
+          url: "/agent",
+        }).catch((err) => console.error("Grandparent agent push error:", err));
       }
     }
   }

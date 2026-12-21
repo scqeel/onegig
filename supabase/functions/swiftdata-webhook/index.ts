@@ -119,87 +119,34 @@ Deno.serve(async (req) => {
       if (agentId && finalAgentProfit > 0) {
         const { data: agentRow } = await admin.from("agent_profiles").select("user_id").eq("id", agentId).maybeSingle();
         if (agentRow?.user_id) {
-          await admin.from("wallet_transactions").insert({
-            user_id: agentRow.user_id,
-            type: "earning",
-            amount: finalAgentProfit,
-            status: "completed",
-            related_order_id: order.id,
-            description: `Profit from order ${order.reference}`,
-          });
-
-          await admin.from("app_notifications").insert({
-            title: "New Store Sale!",
-            message: `You earned GHS ${finalAgentProfit.toFixed(2)} profit from a sale to ${order.recipient_phone}.`,
-            type: "success",
-            sound_name: "paystack",
-            target_user_id: agentRow.user_id,
-            is_global: false,
-          });
-
+          // Commissions & in-app notifications are atomically credited by trg_auto_distribute_commissions on status = 'delivered'.
           await sendWebPushNotification(admin, agentRow.user_id, {
             title: "New Store Sale!",
-            message: `You earned GHS ${finalAgentProfit.toFixed(2)} profit from a sale to ${order.recipient_phone}.`,
+            message: `You earned GHS ${finalAgentProfit.toFixed(2)} profit from a delivered sale to ${order.recipient_phone}.`,
             url: "/agent",
-          });
+          }).catch((err) => console.error("Agent push error:", err));
         }
       }
 
       if (parentAgentId && finalParentAgentProfit > 0) {
         const { data: parentAgentRow } = await admin.from("agent_profiles").select("user_id").eq("id", parentAgentId).maybeSingle();
         if (parentAgentRow?.user_id) {
-          await admin.from("wallet_transactions").insert({
-            user_id: parentAgentRow.user_id,
-            type: "earning",
-            amount: finalParentAgentProfit,
-            status: "completed",
-            related_order_id: order.id,
-            description: `Network profit from sub-agent order ${order.reference}`,
-          });
-
-          await admin.from("app_notifications").insert({
-            title: "Sub-Agent Sale!",
-            message: `You earned GHS ${finalParentAgentProfit.toFixed(2)} network profit from sub-agent purchase.`,
-            type: "success",
-            sound_name: "paystack",
-            target_user_id: parentAgentRow.user_id,
-            is_global: false,
-          });
-
           await sendWebPushNotification(admin, parentAgentRow.user_id, {
             title: "Sub-Agent Sale!",
             message: `You earned GHS ${finalParentAgentProfit.toFixed(2)} network profit.`,
             url: "/agent",
-          });
+          }).catch((err) => console.error("Parent push error:", err));
         }
       }
 
       if (grandparentAgentId && grandparentAgentProfit > 0) {
         const { data: grandparentAgentRow } = await admin.from("agent_profiles").select("user_id").eq("id", grandparentAgentId).maybeSingle();
         if (grandparentAgentRow?.user_id) {
-          await admin.from("wallet_transactions").insert({
-            user_id: grandparentAgentRow.user_id,
-            type: "earning",
-            amount: grandparentAgentProfit,
-            status: "completed",
-            related_order_id: order.id,
-            description: `Grandparent Recruiter profit from downline order ${order.reference}`,
-          });
-
-          await admin.from("app_notifications").insert({
-            title: "Downline Recruiter Earning!",
-            message: `You earned GHS ${grandparentAgentProfit.toFixed(2)} grandparent recruiter profit from a downline purchase.`,
-            type: "success",
-            sound_name: "paystack",
-            target_user_id: grandparentAgentRow.user_id,
-            is_global: false,
-          });
-
           await sendWebPushNotification(admin, grandparentAgentRow.user_id, {
             title: "Downline Recruiter Earning!",
             message: `You earned GHS ${grandparentAgentProfit.toFixed(2)} grandparent recruiter profit.`,
             url: "/agent",
-          });
+          }).catch((err) => console.error("Grandparent push error:", err));
         }
       }
 

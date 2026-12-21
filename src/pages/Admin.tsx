@@ -1,7 +1,7 @@
 import { useState } from "react";
 import {
   Activity, BarChart3, Cog, DollarSign, Gift, GitBranch, Globe2,
-  Megaphone, RefreshCw, Settings, ShoppingCart, Terminal, Trophy, Users, 
+  Megaphone, RefreshCw, Scale, Settings, ShoppingCart, Terminal, Trophy, Users, 
   Wallet, Zap
 } from "lucide-react";
 import { DashboardLayout } from "@/components/dashboard/DashboardLayout";
@@ -18,6 +18,7 @@ import { AdminAgentTreeTab } from "@/components/admin/tabs/AdminAgentTreeTab";
 import { AdminUsersTab } from "@/components/admin/tabs/AdminUsersTab";
 import { AdminIntegrationsTab } from "@/components/admin/tabs/AdminIntegrationsTab";
 import { AdminWithdrawalsTab } from "@/components/admin/tabs/AdminWithdrawalsTab";
+import { AdminCommissionAuditTab } from "@/components/admin/tabs/AdminCommissionAuditTab";
 import { AdminPaymentsTab } from "@/components/admin/tabs/AdminPaymentsTab";
 import { AdminBroadcastTab } from "@/components/admin/tabs/AdminBroadcastTab";
 import { AdminMarketingTab } from "@/components/admin/tabs/AdminMarketingTab";
@@ -31,7 +32,7 @@ type Tab =
   | "overview" | "analytics" 
   | "orders" | "subscriptions" | "pricing" 
   | "agents" | "users" 
-  | "integrations" | "withdrawals" | "payments" 
+  | "integrations" | "withdrawals" | "commission_audit" | "payments" 
   | "broadcast" | "marketing" | "coupons" | "tournaments"
   | "audit" | "settings";
 
@@ -67,8 +68,9 @@ const NAV_HUBS: NavHub[] = [
     hub: "Finance & Liquidity",
     items: [
       { label: "Provider Switchboard", value: "integrations", icon: <Globe2 className="h-4 w-4" /> },
-      { label: "Agent MoMo Payouts",   value: "withdrawals",  icon: <Wallet className="h-4 w-4" /> },
-      { label: "Payment Gateways",     value: "payments",     icon: <DollarSign className="h-4 w-4" /> },
+      { label: "Agent MoMo Payouts",   value: "withdrawals",      icon: <Wallet className="h-4 w-4" /> },
+      { label: "Commission Audit",     value: "commission_audit", icon: <Scale className="h-4 w-4" /> },
+      { label: "Payment Gateways",     value: "payments",         icon: <DollarSign className="h-4 w-4" /> },
     ],
   },
   {
@@ -151,8 +153,9 @@ export default function AdminPage() {
           {tab === "agents"        && <AdminAgentTreeTab />}
           {tab === "users"         && <AdminUsersTab />}
           {tab === "integrations"  && <AdminIntegrationsTab />}
-          {tab === "withdrawals"   && <AdminWithdrawalsTab />}
-          {tab === "payments"      && <AdminPaymentsTab />}
+          {tab === "withdrawals"      && <AdminWithdrawalsTab />}
+          {tab === "commission_audit" && <AdminCommissionAuditTab />}
+          {tab === "payments"         && <AdminPaymentsTab />}
           {tab === "broadcast"     && <AdminBroadcastTab />}
           {tab === "marketing"     && <AdminMarketingTab />}
           {tab === "coupons"       && <AdminCouponsTab />}

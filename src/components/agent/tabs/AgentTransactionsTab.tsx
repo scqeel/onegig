@@ -58,6 +58,9 @@ export function AgentTransactionsTab({ agentId }: { agentId: string }) {
   const totalProfit = list
     .filter((o) => o.status === "delivered")
     .reduce((s, o) => s + Number(o.agent_profit ?? 0), 0);
+  const pendingProfit = list
+    .filter((o) => o.status === "processing")
+    .reduce((s, o) => s + Number(o.agent_profit ?? 0), 0);
 
   const q = search.trim().toLowerCase();
   const filtered = list
@@ -90,8 +93,8 @@ export function AgentTransactionsTab({ agentId }: { agentId: string }) {
           { label: "Delivered",    value: delivered,          icon: CheckCircle2, iconBg: "bg-emerald-500/10", iconCl: "text-emerald-500",valCl: "text-emerald-600" },
           { label: "In Progress",  value: inProgress,         icon: Clock,        iconBg: "bg-amber-500/10",   iconCl: "text-amber-500",  valCl: "text-amber-600"   },
           { label: "Failed",       value: failed,             icon: XCircle,      iconBg: "bg-rose-500/10",    iconCl: "text-rose-500",   valCl: "text-rose-600"    },
-          { label: "Refunded",     value: refunded,           icon: RefreshCcw,   iconBg: "bg-purple-500/10",  iconCl: "text-purple-500", valCl: "text-purple-600 dark:text-purple-400" },
-          { label: "Displayed Profit", value: formatGHS(totalProfit), icon: TrendingUp, iconBg: "bg-green-500/10", iconCl: "text-green-500",  valCl: "text-green-700 dark:text-green-400" },
+          { label: "Pending Profit", value: formatGHS(pendingProfit), icon: Clock, iconBg: "bg-sky-500/10", iconCl: "text-sky-500", valCl: "text-sky-600 dark:text-sky-400" },
+          { label: "Confirmed Profit", value: formatGHS(totalProfit), icon: TrendingUp, iconBg: "bg-green-500/10", iconCl: "text-green-500", valCl: "text-green-700 dark:text-green-400" },
         ].map(({ label, value, icon: Icon, iconBg, iconCl, valCl }) => (
           <div key={label} className="rounded-2xl border border-border/50 bg-card p-4 shadow-soft">
             <div className={cn("mb-3 flex h-8 w-8 items-center justify-center rounded-xl", iconBg)}>

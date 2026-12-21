@@ -328,37 +328,20 @@ Deno.serve(async (req) => {
       })
       .eq("id", order.id);
 
-    // Credit agent profit
-    if (delivery.ok && agentId && agentProfit > 0) {
+    // Agent earnings & in-app notifications are atomically credited by DB trigger trg_auto_distribute_commissions
+    // once status = 'delivered'. Only dispatch Web Push here if already delivered synchronously.
+    if (delivery.ok && finalStatus === "delivered" && agentId && agentProfit > 0) {
       const { data: agentRow } = await admin
         .from("agent_profiles")
         .select("user_id")
         .eq("id", agentId)
         .maybeSingle();
       if (agentRow?.user_id) {
-        await admin.from("wallet_transactions").insert({
-          user_id: agentRow.user_id,
-          type: "earning",
-          amount: agentProfit,
-          status: "completed",
-          related_order_id: order.id,
-          description: `Profit from order ${order.reference}`,
-        });
-        
-        await admin.from("app_notifications").insert({
-          title: "New Store Sale!",
-          message: `You earned GHS ${agentProfit.toFixed(2)} profit from a sale of ${bundle.size_label} to ${body.recipient_phone}.`,
-          type: "success",
-          sound_name: "paystack",
-          target_user_id: agentRow.user_id,
-          is_global: false
-        });
-        
         await sendWebPushNotification(admin, agentRow.user_id, {
           title: "New Store Sale!",
-          message: `You earned GHS ${agentProfit.toFixed(2)} profit from a sale of ${bundle.size_label} to ${body.recipient_phone}.`,
-          url: "/agent"
-        });
+          message: `You earned GHS ${agentProfit.toFixed(2)} profit from a delivered sale of ${bundle?.size_label || "bundle"} to ${body.recipient_phone}.`,
+          url: "/agent",
+        }).catch((err) => console.error("Agent push error:", err));
       }
     }
 

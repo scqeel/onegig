@@ -1,11 +1,12 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, CheckCircle2, Copy, DollarSign, Loader2, Send, Wallet } from "lucide-react";
+import { AlertTriangle, Check, CheckCircle2, Copy, DollarSign, Loader2, Send, ShieldAlert, ShieldCheck, Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
 import { formatGHS, timeAgo } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { assessWithdrawalSafety, type AgentCommissionAuditRow, type CommissionAuditReport } from "@/lib/commissionAudit";
 
 type Profile = {
   id: string;
@@ -76,18 +77,26 @@ export function AdminWithdrawalsTab() {
       }
       const profileMap = new Map(profiles.map((p) => [p.id, p]));
 
-      const balances = await Promise.all(
-        userIds.map(async (uid) => {
-          const { data: bal } = await supabase.rpc("get_wallet_balance", { _user_id: uid });
-          return [uid, Number(bal ?? 0)] as const;
-        })
-      );
+      const [balances, auditRes] = await Promise.all([
+        Promise.all(
+          userIds.map(async (uid) => {
+            const { data: bal } = await supabase.rpc("get_wallet_balance", { _user_id: uid });
+            return [uid, Number(bal ?? 0)] as const;
+          }),
+        ),
+        (supabase.rpc as any)("admin_get_commission_audit").catch(() => ({ data: null })),
+      ]);
       const balMap = new Map(balances);
+      const auditReport = (auditRes?.data as CommissionAuditReport | null) ?? null;
+      const auditMap = new Map<string, AgentCommissionAuditRow>(
+        (auditReport?.agents ?? []).map((a) => [a.user_id, a]),
+      );
 
       return (withdrawals ?? []).map((w: any) => ({
         ...w,
         profile: profileMap.get(w.user_id) ?? null,
         balance: balMap.get(w.user_id) ?? 0,
+        audit: auditMap.get(w.user_id) ?? null,
       }));
     },
   });
@@ -175,6 +184,30 @@ export function AdminWithdrawalsTab() {
                       Available: <span className="text-foreground font-bold">{formatGHS(w.balance)}</span>{" "}
                       · Requested: <span className="text-foreground/90 font-medium">{timeAgo(w.created_at)}</span>
                     </p>
+                    {(() => {
+                      const safety = assessWithdrawalSafety(Number(w.amount || 0), w.audit);
+                      return (
+                        <div
+                          className={cn(
+                            "mt-2 inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10px] font-bold",
+                            safety.level === "safe"
+                              ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+                              : safety.level === "high_risk"
+                                ? "border-rose-500/35 bg-rose-500/10 text-rose-600 dark:text-rose-400"
+                                : "border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400",
+                          )}
+                        >
+                          {safety.level === "safe" ? (
+                            <ShieldCheck className="h-3 w-3 shrink-0" />
+                          ) : safety.level === "high_risk" ? (
+                            <ShieldAlert className="h-3 w-3 shrink-0" />
+                          ) : (
+                            <AlertTriangle className="h-3 w-3 shrink-0" />
+                          )}
+                          <span>{safety.reason}</span>
+                        </div>
+                      );
+                    })()}
                   </div>
                 </div>
 

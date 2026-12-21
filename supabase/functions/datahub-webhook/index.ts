@@ -141,47 +141,21 @@ Deno.serve(async (req) => {
           }).catch((err) => console.error("Push notification error:", err));
         }
 
-        // Credit Agent Earnings when order is confirmed delivered
+        // Agent earnings & in-app notifications are atomically credited by DB trigger trg_auto_distribute_commissions
+        // when status updates to 'delivered'. Only dispatch Web Push here.
         if (order.agent_id && Number(order.agent_profit || 0) > 0) {
-          const { data: existingTx } = await admin
-            .from("wallet_transactions")
-            .select("id")
-            .eq("related_order_id", order.id)
-            .eq("type", "earning")
+          const { data: agentRow } = await admin
+            .from("agent_profiles")
+            .select("user_id")
+            .eq("id", order.agent_id)
             .maybeSingle();
 
-          if (!existingTx) {
-            const { data: agentRow } = await admin
-              .from("agent_profiles")
-              .select("user_id")
-              .eq("id", order.agent_id)
-              .maybeSingle();
-
-            if (agentRow?.user_id) {
-              await admin.from("wallet_transactions").insert({
-                user_id: agentRow.user_id,
-                type: "earning",
-                amount: Number(order.agent_profit),
-                status: "completed",
-                related_order_id: order.id,
-                description: `Profit from order ${order.reference}`,
-              });
-
-              await admin.from("app_notifications").insert({
-                title: "New Store Sale!",
-                message: `You earned GHS ${Number(order.agent_profit).toFixed(2)} profit from a sale to ${order.recipient_phone}.`,
-                type: "success",
-                sound_name: "paystack",
-                target_user_id: agentRow.user_id,
-                is_global: false,
-              });
-
-              await sendWebPushNotification(admin, agentRow.user_id, {
-                title: "New Store Sale!",
-                message: `You earned GHS ${Number(order.agent_profit).toFixed(2)} profit from a sale to ${order.recipient_phone}.`,
-                url: "/agent",
-              }).catch((err) => console.error("Agent push notification error:", err));
-            }
+          if (agentRow?.user_id) {
+            await sendWebPushNotification(admin, agentRow.user_id, {
+              title: "New Store Sale!",
+              message: `You earned GHS ${Number(order.agent_profit).toFixed(2)} profit from a delivered sale to ${order.recipient_phone}.`,
+              url: "/agent",
+            }).catch((err) => console.error("Agent push notification error:", err));
           }
         }
       }
@@ -201,52 +175,27 @@ Deno.serve(async (req) => {
           })
           .eq("id", order.id);
 
-        // 1. Refund agent wallet if applicable
-        if (order.agent_id && Number(order.sell_price || 0) > 0) {
-          const { data: agProf } = await admin
-            .from("profiles")
-            .select("wallet_balance")
-            .eq("id", order.agent_id)
-            .single();
-
-          if (agProf) {
-            const newBal = Number(agProf.wallet_balance || 0) + Number(order.sell_price);
-            await admin
-              .from("profiles")
-              .update({ wallet_balance: newBal })
-              .eq("id", order.agent_id);
-
-            await admin.from("wallet_transactions").insert({
-              user_id: order.agent_id,
-              type: "credit",
-              amount: Number(order.sell_price),
-              description: `Refund for failed/refunded order #${order.id.slice(0, 8)}`,
-              balance_after: newBal,
-            });
-          }
-        }
-
-        // 2. Refund customer wallet if customer placed order with wallet balance
-        if (order.customer_user_id && order.customer_user_id !== order.agent_id && Number(order.sell_price || 0) > 0) {
-          const { data: custProf } = await admin
-            .from("profiles")
-            .select("wallet_balance")
-            .eq("id", order.customer_user_id)
+        // Note: trg_auto_distribute_commissions automatically reverses any agent earnings when status = failed/refunded.
+        // Only refund the customer's wallet via ledger insert (trg_sync_wallet_balance syncs profiles.wallet_balance)
+        // if this order was paid via wallet and hasn't already been refunded.
+        const paidViaWallet = String(order.payment_reference || "").startsWith("WALLET-");
+        if (paidViaWallet && order.customer_user_id && Number(order.sell_price || 0) > 0) {
+          const { data: existingRefund } = await admin
+            .from("wallet_transactions")
+            .select("id")
+            .eq("related_order_id", order.id)
+            .eq("user_id", order.customer_user_id)
+            .eq("type", "refund")
             .maybeSingle();
 
-          if (custProf) {
-            const newBal = Number(custProf.wallet_balance || 0) + Number(order.sell_price);
-            await admin
-              .from("profiles")
-              .update({ wallet_balance: newBal })
-              .eq("id", order.customer_user_id);
-
+          if (!existingRefund) {
             await admin.from("wallet_transactions").insert({
               user_id: order.customer_user_id,
-              type: "credit",
+              type: "refund",
               amount: Number(order.sell_price),
-              description: `Automated Wallet Refund for order #${order.id.slice(0, 8)}`,
-              balance_after: newBal,
+              status: "completed",
+              related_order_id: order.id,
+              description: `Automated Wallet Refund for failed order ${order.reference || order.id.slice(0, 8)}`,
             });
           }
         }

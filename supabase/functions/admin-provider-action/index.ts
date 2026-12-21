@@ -272,47 +272,21 @@ Deno.serve(async (req) => {
             }
           }
 
-          // Credit Agent Earnings
+          // Agent earnings & in-app notifications are atomically credited by DB trigger trg_auto_distribute_commissions
+          // when status transitions to 'delivered'. Only dispatch Web Push here.
           if (targetOrder.agent_id && Number(targetOrder.agent_profit || 0) > 0) {
-            const { data: existingTx } = await admin
-              .from("wallet_transactions")
-              .select("id")
-              .eq("related_order_id", targetOrder.id)
-              .eq("type", "earning")
+            const { data: agentRow } = await admin
+              .from("agent_profiles")
+              .select("user_id")
+              .eq("id", targetOrder.agent_id)
               .maybeSingle();
 
-            if (!existingTx) {
-              const { data: agentRow } = await admin
-                .from("agent_profiles")
-                .select("user_id")
-                .eq("id", targetOrder.agent_id)
-                .maybeSingle();
-
-              if (agentRow?.user_id) {
-                await admin.from("wallet_transactions").insert({
-                  user_id: agentRow.user_id,
-                  type: "earning",
-                  amount: Number(targetOrder.agent_profit),
-                  status: "completed",
-                  related_order_id: targetOrder.id,
-                  description: `Profit from order ${targetOrder.reference}`,
-                });
-
-                await admin.from("app_notifications").insert({
-                  title: "New Store Sale!",
-                  message: `You earned GHS ${Number(targetOrder.agent_profit).toFixed(2)} profit from a sale to ${targetOrder.recipient_phone}.`,
-                  type: "success",
-                  sound_name: "paystack",
-                  target_user_id: agentRow.user_id,
-                  is_global: false,
-                });
-
-                await sendWebPushNotification(admin, agentRow.user_id, {
-                  title: "New Store Sale!",
-                  message: `You earned GHS ${Number(targetOrder.agent_profit).toFixed(2)} profit from a sale to ${targetOrder.recipient_phone}.`,
-                  url: "/agent",
-                }).catch((err) => console.error("Agent push notification error:", err));
-              }
+            if (agentRow?.user_id) {
+              await sendWebPushNotification(admin, agentRow.user_id, {
+                title: "New Store Sale!",
+                message: `You earned GHS ${Number(targetOrder.agent_profit).toFixed(2)} profit from a delivered sale to ${targetOrder.recipient_phone}.`,
+                url: "/agent",
+              }).catch((err) => console.error("Agent push notification error:", err));
             }
           }
         }
@@ -780,34 +754,7 @@ Deno.serve(async (req) => {
           }).catch((e) => console.error("SMS retry notify error:", e));
         }
 
-        // Credit agent profit if not already credited
-        if (targetOrder.agent_id && Number(targetOrder.agent_profit || 0) > 0) {
-          const { data: existingTx } = await admin
-            .from("wallet_transactions")
-            .select("id")
-            .eq("related_order_id", targetOrder.id)
-            .eq("type", "earning")
-            .maybeSingle();
-
-          if (!existingTx) {
-            const { data: agentRow } = await admin
-              .from("agent_profiles")
-              .select("user_id")
-              .eq("id", targetOrder.agent_id)
-              .maybeSingle();
-
-            if (agentRow?.user_id) {
-              await admin.from("wallet_transactions").insert({
-                user_id: agentRow.user_id,
-                type: "earning",
-                amount: Number(targetOrder.agent_profit),
-                status: "completed",
-                related_order_id: targetOrder.id,
-                description: `Profit from order ${targetOrder.reference}`,
-              });
-            }
-          }
-        }
+        // Agent earnings are atomically credited by DB trigger trg_auto_distribute_commissions on status = 'delivered'.
 
         return json({
           success: true,
@@ -875,33 +822,7 @@ Deno.serve(async (req) => {
           }).catch((e) => console.error("SMS retry notify error:", e));
         }
 
-        if (targetOrder.agent_id && Number(targetOrder.agent_profit || 0) > 0) {
-          const { data: existingTx } = await admin
-            .from("wallet_transactions")
-            .select("id")
-            .eq("related_order_id", targetOrder.id)
-            .eq("type", "earning")
-            .maybeSingle();
-
-          if (!existingTx) {
-            const { data: agentRow } = await admin
-              .from("agent_profiles")
-              .select("user_id")
-              .eq("id", targetOrder.agent_id)
-              .maybeSingle();
-
-            if (agentRow?.user_id) {
-              await admin.from("wallet_transactions").insert({
-                user_id: agentRow.user_id,
-                type: "earning",
-                amount: Number(targetOrder.agent_profit),
-                status: "completed",
-                related_order_id: targetOrder.id,
-                description: `Profit from order ${targetOrder.reference}`,
-              });
-            }
-          }
-        }
+        // Agent earnings are atomically credited by DB trigger trg_auto_distribute_commissions on status = 'delivered'.
       }
 
       return json({

@@ -24,10 +24,11 @@ import { useToast } from "@/hooks/use-toast";
 import { formatGHS } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { MtnInstantPricingCard } from "@/components/admin/MtnInstantPricingCard";
+import { AdminStatGrid, AdminStatTile } from "@/components/admin/ui/AdminUi";
 
 function LoadingCard({ text }: { text: string }) {
   return (
-    <div className="flex items-center gap-3 rounded-2xl border border-border/40 bg-card/50 p-8 text-sm text-muted-foreground">
+    <div className="flex items-center gap-3 rounded-xl border border-border bg-card p-8 text-sm text-muted-foreground">
       <Loader2 className="h-4 w-4 animate-spin text-primary" />
       {text}
     </div>
@@ -277,74 +278,32 @@ export function AdminPricingTab() {
   });
 
   return (
-    <div className="space-y-8 animate-in fade-in duration-300">
+    <div className="space-y-4 md:space-y-5">
       
-      {/* Top Banner & Quick Stats */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-2xl border border-border bg-card p-5 shadow-soft">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary/10 text-primary border border-primary/20">
-              <Package className="h-5 w-5" />
-            </div>
-            <div>
-              <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Active Packages</p>
-              <p className="text-xl font-bold text-foreground tabular-nums">
-                {bundles.filter((b: any) => b.active).length} <span className="text-xs text-muted-foreground font-medium">/ {bundles.length} total</span>
-              </p>
-            </div>
-          </div>
-        </div>
-
-        <div className="rounded-2xl border border-border bg-card p-5 shadow-soft">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/10 text-emerald-500 border border-emerald-500/20">
-              <Smartphone className="h-5 w-5" />
-            </div>
-            <div>
-              <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Networks Covered</p>
-              <p className="text-xl font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
-                {networks.length} Networks
-              </p>
-            </div>
-          </div>
-        </div>
-
-        <div className="rounded-2xl border border-border bg-card p-5 shadow-soft">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-purple-500/10 text-purple-500 border border-purple-500/20">
-              <CreditCard className="h-5 w-5" />
-            </div>
-            <div>
-              <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Agent Activation Fee</p>
-              <p className="text-xl font-bold text-purple-600 dark:text-purple-400 tabular-nums">
-                {formatGHS(Number(activationFee))}
-              </p>
-            </div>
-          </div>
-        </div>
-
-        <div className="rounded-2xl border border-border bg-card p-5 shadow-soft">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-500/10 text-amber-500 border border-amber-500/20">
-              <Percent className="h-5 w-5" />
-            </div>
-            <div>
-              <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Airtime Cashback</p>
-              <p className="text-xl font-bold text-amber-600 dark:text-amber-400 tabular-nums">
-                Up to {Math.max(Number(airtimeDiscounts.mtn_discount), Number(airtimeDiscounts.telecel_discount), Number(airtimeDiscounts.at_discount))}%
-              </p>
-            </div>
-          </div>
-        </div>
-      </div>
+      <AdminStatGrid>
+        <AdminStatTile
+          label="Active packages"
+          value={bundles.filter((bundle: any) => bundle.active).length.toLocaleString()}
+          hint={`${bundles.length.toLocaleString()} in catalogue`}
+          icon={Package}
+          tone="primary"
+        />
+        <AdminStatTile label="Networks covered" value={networks.length.toLocaleString()} icon={Smartphone} />
+        <AdminStatTile label="Agent activation fee" value={formatGHS(Number(activationFee))} icon={CreditCard} />
+        <AdminStatTile
+          label="Top airtime cashback"
+          value={`${Math.max(Number(airtimeDiscounts.mtn_discount), Number(airtimeDiscounts.telecel_discount), Number(airtimeDiscounts.at_discount))}%`}
+          icon={Percent}
+        />
+      </AdminStatGrid>
 
       <MtnInstantPricingCard bundles={bundles} networks={networks} />
 
       {/* Package Creation & Editor Form */}
-      <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-soft">
+      <div className="overflow-hidden rounded-xl border border-border bg-card">
         <div className="border-b border-border bg-secondary/30 p-6 flex items-center justify-between">
           <div>
-            <h2 className="text-lg font-bold tracking-tight text-foreground flex items-center gap-2">
+            <h2 className="text-base font-semibold tracking-tight text-foreground flex items-center gap-2">
               {editingId ? <Cog className="h-5 w-5 text-primary animate-spin" /> : <Plus className="h-5 w-5 text-primary" />}
               {editingId ? "Edit Data Bundle Package" : "Create New Data Package"}
             </h2>
@@ -370,7 +329,7 @@ export function AdminPricingTab() {
         <div className="p-6 md:p-8">
           <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
             <div className="group relative border border-border rounded-xl p-4 bg-background/50 transition-all focus-within:ring-2 focus-within:ring-primary/20">
-              <label className="mb-1.5 block text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Network Provider *</label>
+              <label className="mb-1.5 block text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Network Provider *</label>
               <select
                 value={form.network_id}
                 onChange={(e) => setForm((p) => ({ ...p, network_id: e.target.value }))}
@@ -382,7 +341,7 @@ export function AdminPricingTab() {
             </div>
             
             <div className="group relative border border-border rounded-xl p-4 bg-background/50 transition-all focus-within:ring-2 focus-within:ring-primary/20">
-              <label className="mb-1.5 block text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Bundle Label / Name *</label>
+              <label className="mb-1.5 block text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Bundle Label / Name *</label>
               <input 
                 placeholder="e.g. 2GB Non-Expiry" 
                 value={form.size_label} 
@@ -401,7 +360,7 @@ export function AdminPricingTab() {
             </div>
             
             <div className="group relative border border-border rounded-xl p-4 bg-background/50 transition-all focus-within:ring-2 focus-within:ring-primary/20">
-              <label className="mb-1.5 block text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Data Size in GB *</label>
+              <label className="mb-1.5 block text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Data Size in GB *</label>
               <input 
                 placeholder="e.g. 2 or 0.5" 
                 type="number"
@@ -413,7 +372,7 @@ export function AdminPricingTab() {
             </div>
             
             <div className="group relative border border-border rounded-xl p-4 bg-background/50 transition-all focus-within:ring-2 focus-within:ring-primary/20">
-              <label className="mb-1.5 block text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Customer Selling Price (GHS) *</label>
+              <label className="mb-1.5 block text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Customer Selling Price (GHS) *</label>
               <input 
                 placeholder="e.g. 10.00" 
                 type="number" 
@@ -425,7 +384,7 @@ export function AdminPricingTab() {
             </div>
             
             <div className="group relative border border-primary/40 rounded-xl p-4 bg-primary/5 transition-all focus-within:ring-2 focus-within:ring-primary/25">
-              <label className="mb-1.5 block text-[10px] font-bold uppercase tracking-widest text-primary">Agent Wholesale Price (GHS) *</label>
+              <label className="mb-1.5 block text-[10px] font-bold uppercase tracking-wider text-primary">Agent Wholesale Price (GHS) *</label>
               <input 
                 placeholder="e.g. 8.50" 
                 type="number" 
@@ -438,7 +397,7 @@ export function AdminPricingTab() {
 
             <div className="flex items-center">
               <Button 
-                className="h-14 w-full rounded-xl bg-primary font-bold shadow-soft transition-all hover:scale-[1.01] active:scale-[0.99] text-xs gap-2" 
+                className="h-14 w-full rounded-xl bg-primary font-bold transition-all hover:scale-[1.01] active:scale-[0.99] text-xs gap-2" 
                 onClick={saveBundle}
               >
                 {editingId ? <Save className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
@@ -450,10 +409,10 @@ export function AdminPricingTab() {
       </div>
 
       {/* Live Inventory & Inline Fast Price Editor */}
-      <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-soft space-y-4">
+      <div className="overflow-hidden rounded-xl border border-border bg-card space-y-4">
         <div className="border-b border-border bg-secondary/30 p-6 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
           <div>
-            <h3 className="text-lg font-bold tracking-tight text-foreground">Live Data Package Inventory</h3>
+            <h3 className="text-sm font-semibold tracking-tight text-foreground">Live Data Package Inventory</h3>
             <p className="text-xs text-muted-foreground mt-0.5">
               Instantly update user selling prices and agent base prices below. Click "Save" on any row to apply changes immediately.
             </p>
@@ -467,7 +426,7 @@ export function AdminPricingTab() {
                 placeholder="Search packages..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="h-9 w-full rounded-xl border border-border bg-background pl-9 pr-3 text-xs font-semibold outline-none focus:ring-2 focus:ring-primary/20 transition-all text-foreground placeholder:text-muted-foreground/50"
+                className="h-9 w-full rounded-lg border border-border bg-background pl-9 pr-3 text-xs font-semibold outline-none focus:ring-2 focus:ring-primary/20 transition-all text-foreground placeholder:text-muted-foreground/50"
               />
             </div>
 
@@ -658,9 +617,9 @@ export function AdminPricingTab() {
       <div className="grid gap-6 lg:grid-cols-3">
         
         {/* Result Checkers Pricing */}
-        <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-soft">
+        <div className="overflow-hidden rounded-xl border border-border bg-card">
           <div className="border-b border-border bg-secondary/30 p-5">
-            <h3 className="text-base font-bold tracking-tight text-foreground flex items-center gap-2">
+            <h3 className="text-sm font-semibold tracking-tight text-foreground flex items-center gap-2">
               <FileText className="h-4 w-4 text-primary" />
               Result Checkers Pricing
             </h3>
@@ -676,11 +635,11 @@ export function AdminPricingTab() {
                 { key: "cssps", name: "CSSPS Placement", userKey: "cssps_user", agentKey: "cssps_agent" },
                 { key: "novdec", name: "NOVDEC Checker", userKey: "novdec_user", agentKey: "novdec_agent" },
               ].map((item) => (
-                <div key={item.key} className="flex items-center justify-between gap-3 p-2.5 rounded-xl border border-border bg-background/50">
+                <div key={item.key} className="flex items-center justify-between gap-3 p-2.5 rounded-lg border border-border bg-background/50">
                   <span className="text-xs font-bold text-foreground">{item.name}</span>
                   <div className="flex items-center gap-2">
                     <div className="w-20">
-                      <span className="text-[9px] uppercase font-bold text-muted-foreground block mb-0.5">User (GH₵)</span>
+                      <span className="text-[10px] uppercase font-bold text-muted-foreground block mb-0.5">User (GH₵)</span>
                       <input
                         type="number"
                         step="0.5"
@@ -690,7 +649,7 @@ export function AdminPricingTab() {
                       />
                     </div>
                     <div className="w-20">
-                      <span className="text-[9px] uppercase font-bold text-primary block mb-0.5">Agent (GH₵)</span>
+                      <span className="text-[10px] uppercase font-bold text-primary block mb-0.5">Agent (GH₵)</span>
                       <input
                         type="number"
                         step="0.5"
@@ -705,7 +664,7 @@ export function AdminPricingTab() {
             </div>
 
             <Button
-              className="w-full h-10 rounded-xl bg-primary text-xs font-bold shadow-soft transition-all"
+              className="w-full h-10 rounded-xl bg-primary text-xs font-bold transition-all"
               onClick={saveResultCheckerPricing}
               disabled={savingChecker}
             >
@@ -716,9 +675,9 @@ export function AdminPricingTab() {
         </div>
 
         {/* Airtime Discounts & Cashback */}
-        <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-soft">
+        <div className="overflow-hidden rounded-xl border border-border bg-card">
           <div className="border-b border-border bg-secondary/30 p-5">
-            <h3 className="text-base font-bold tracking-tight text-foreground flex items-center gap-2">
+            <h3 className="text-sm font-semibold tracking-tight text-foreground flex items-center gap-2">
               <Zap className="h-4 w-4 text-amber-500" />
               Airtime Discounts & Cashback
             </h3>
@@ -728,7 +687,7 @@ export function AdminPricingTab() {
           </div>
           <div className="p-5 space-y-4">
             <div className="space-y-3">
-              <div className="p-3 rounded-xl border border-border bg-background/50 flex items-center justify-between">
+              <div className="p-3 rounded-lg border border-border bg-background/50 flex items-center justify-between">
                 <div>
                   <p className="text-xs font-bold text-foreground">MTN Airtime Discount</p>
                   <p className="text-[10px] text-muted-foreground">Cashback on recharge</p>
@@ -745,7 +704,7 @@ export function AdminPricingTab() {
                 </div>
               </div>
 
-              <div className="p-3 rounded-xl border border-border bg-background/50 flex items-center justify-between">
+              <div className="p-3 rounded-lg border border-border bg-background/50 flex items-center justify-between">
                 <div>
                   <p className="text-xs font-bold text-foreground">Telecel Cash / Airtime</p>
                   <p className="text-[10px] text-muted-foreground">Cashback on recharge</p>
@@ -762,7 +721,7 @@ export function AdminPricingTab() {
                 </div>
               </div>
 
-              <div className="p-3 rounded-xl border border-border bg-background/50 flex items-center justify-between">
+              <div className="p-3 rounded-lg border border-border bg-background/50 flex items-center justify-between">
                 <div>
                   <p className="text-xs font-bold text-foreground">AT (AirtelTigo) Airtime</p>
                   <p className="text-[10px] text-muted-foreground">Cashback on recharge</p>
@@ -781,7 +740,7 @@ export function AdminPricingTab() {
             </div>
 
             <Button
-              className="w-full h-10 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold shadow-soft transition-all"
+              className="w-full h-10 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold transition-all"
               onClick={saveAirtimeDiscounts}
               disabled={savingAirtime}
             >
@@ -792,9 +751,9 @@ export function AdminPricingTab() {
         </div>
 
         {/* Onboarding & Agent Fees */}
-        <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-soft">
+        <div className="overflow-hidden rounded-xl border border-border bg-card">
           <div className="border-b border-border bg-secondary/30 p-5">
-            <h3 className="text-base font-bold tracking-tight text-foreground flex items-center gap-2">
+            <h3 className="text-sm font-semibold tracking-tight text-foreground flex items-center gap-2">
               <Settings className="h-4 w-4 text-purple-500" />
               Agent Onboarding Fee
             </h3>
@@ -804,24 +763,24 @@ export function AdminPricingTab() {
           </div>
           <div className="p-5 space-y-4">
             <div className="space-y-2">
-              <label className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Activation Fee (GHS)</label>
+              <label className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Activation Fee (GHS)</label>
               <div className="relative">
                 <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-muted-foreground">GH₵</span>
                 <Input 
                   value={activationFee} 
                   onChange={(e) => setActivationFee(e.target.value)} 
-                  className="h-11 rounded-xl bg-background pl-10 font-bold text-sm text-foreground focus-visible:ring-2 focus-visible:ring-primary/20 border-border" 
+                  className="h-10 rounded-lg bg-background pl-10 font-bold text-sm text-foreground focus-visible:ring-2 focus-visible:ring-primary/20 border-border" 
                 />
               </div>
             </div>
 
-            <div className="p-3 rounded-xl border border-border bg-secondary/20 text-xs text-muted-foreground space-y-1">
+            <div className="p-3 rounded-lg border border-border bg-secondary/20 text-xs text-muted-foreground space-y-1">
               <p className="font-semibold text-foreground">💡 Referral Reward Split:</p>
               <p>40% (GH₵{(Number(activationFee) * 0.4).toFixed(2)}) is automatically rewarded to the recruiter when a new agent activates.</p>
             </div>
 
             <Button 
-              className="w-full h-10 rounded-xl bg-foreground text-background text-xs font-bold transition-all hover:opacity-90 active:scale-95" 
+              className="w-full h-10 rounded-xl bg-foreground text-background text-xs font-bold transition-all hover:opacity-90" 
               onClick={saveActivationFee}
               disabled={savingFee}
             >

@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { FormEvent, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Gift, Loader2, Search, Trash2 } from "lucide-react";
+import { CheckCircle2, Gift, Globe2, Loader2, Plus, Store, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -13,117 +13,114 @@ import {
 import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
 import { formatGHS } from "@/lib/format";
+import {
+  AdminBadge,
+  AdminEmptyState,
+  AdminFieldLabel,
+  AdminListSkeleton,
+  AdminPanel,
+  AdminSearchInput,
+  AdminStatGrid,
+  AdminStatTile,
+  adminInputClassName,
+  adminTable,
+} from "@/components/admin/ui/AdminUi";
 
 export function AdminCouponsTab() {
   const { toast } = useToast();
-  const [searchQuery, setSearchQuery] = useState("");
-  const [createOpen, setCreateOpen] = useState(false);
+  const [searchText, setSearchText] = useState("");
+  const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false);
 
-  const [code, setCode] = useState("");
-  const [discountAmount, setDiscountAmount] = useState("");
-  const [maxUses, setMaxUses] = useState("100");
-  const [agentId, setAgentId] = useState("");
+  const [newCouponCode, setNewCouponCode] = useState("");
+  const [newDiscountAmount, setNewDiscountAmount] = useState("");
+  const [newMaxUses, setNewMaxUses] = useState("100");
+  const [newSponsorAgentId, setNewSponsorAgentId] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const { data: coupons = [], isLoading, refetch } = useQuery({
     queryKey: ["admin-all-coupons"],
     queryFn: async () => {
-      const { data } = await supabase
+      const { data: couponRows } = await supabase
         .from("coupons")
         .select(`
           *,
           agent_profiles(store_name, store_slug)
         `)
         .order("created_at", { ascending: false });
-      return data ?? [];
+      return couponRows ?? [];
     },
   });
 
-  const { data: agents = [] } = useQuery({
+  const { data: activeAgentStores = [] } = useQuery({
     queryKey: ["admin-active-agents-list"],
     queryFn: async () => {
-      const { data } = await supabase
+      const { data: agentRows } = await supabase
         .from("agent_profiles")
         .select("id, store_name, store_slug")
         .eq("activation_paid", true);
-      return data ?? [];
+      return agentRows ?? [];
     },
   });
 
-  const handleCreateCoupon = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!code.trim() || !discountAmount || !maxUses) return;
+  const handleCreateCoupon = async (submitEvent: FormEvent) => {
+    submitEvent.preventDefault();
+    if (!newCouponCode.trim() || !newDiscountAmount || !newMaxUses) return;
 
     setIsSubmitting(true);
     try {
-      const cleanCode = code.trim().toUpperCase();
-      const discount = Number(discountAmount);
-      const max = parseInt(maxUses);
+      const normalizedCode = newCouponCode.trim().toUpperCase();
+      const discountValue = Number(newDiscountAmount);
+      const maxUsesValue = parseInt(newMaxUses);
 
-      if (discount <= 0) {
+      if (discountValue <= 0) {
         toast({ title: "Error", description: "Discount amount must be positive.", variant: "destructive" });
-        setIsSubmitting(false);
         return;
       }
-
-      if (max <= 0) {
+      if (maxUsesValue <= 0) {
         toast({ title: "Error", description: "Max uses must be positive.", variant: "destructive" });
-        setIsSubmitting(false);
         return;
       }
 
-      const { error } = await supabase
-        .from("coupons")
-        .insert({
-          code: cleanCode,
-          discount_amount: discount,
-          max_uses: max,
-          agent_id: agentId || null,
-          active: true,
-        });
+      const { error } = await supabase.from("coupons").insert({
+        code: normalizedCode,
+        discount_amount: discountValue,
+        max_uses: maxUsesValue,
+        agent_id: newSponsorAgentId || null,
+        active: true,
+      });
 
       if (error) {
-        if (error.code === "23505") {
-          throw new Error("A coupon with this promo code already exists.");
-        }
+        if (error.code === "23505") throw new Error("A coupon with this promo code already exists.");
         throw error;
       }
 
-      toast({ title: "Success", description: `Promo code ${cleanCode} created successfully!` });
-      setCode("");
-      setDiscountAmount("");
-      setMaxUses("100");
-      setAgentId("");
-      setCreateOpen(false);
+      toast({ title: "Success", description: `Promo code ${normalizedCode} created successfully!` });
+      setNewCouponCode("");
+      setNewDiscountAmount("");
+      setNewMaxUses("100");
+      setNewSponsorAgentId("");
+      setIsCreateDialogOpen(false);
       refetch();
-    } catch (err: any) {
-      toast({ title: "Failed to create", description: err.message, variant: "destructive" });
+    } catch (createError: any) {
+      toast({ title: "Failed to create", description: createError.message, variant: "destructive" });
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  const toggleCouponActive = async (id: string, currentStatus: boolean) => {
-    const { error } = await supabase
-      .from("coupons")
-      .update({ active: !currentStatus })
-      .eq("id", id);
-
+  const toggleCouponActive = async (couponId: string, isCurrentlyActive: boolean) => {
+    const { error } = await supabase.from("coupons").update({ active: !isCurrentlyActive }).eq("id", couponId);
     if (error) {
       toast({ title: "Error", description: "Failed to toggle status.", variant: "destructive" });
     } else {
-      toast({ title: "Status Updated", description: `Promo code has been ${currentStatus ? "deactivated" : "activated"}.` });
+      toast({ title: "Status Updated", description: `Promo code has been ${isCurrentlyActive ? "deactivated" : "activated"}.` });
       refetch();
     }
   };
 
-  const deleteCoupon = async (id: string) => {
+  const deleteCoupon = async (couponId: string) => {
     if (!confirm("Are you sure you want to permanently delete this promo coupon?")) return;
-    const { error } = await supabase
-      .from("coupons")
-      .delete()
-      .eq("id", id);
-
+    const { error } = await supabase.from("coupons").delete().eq("id", couponId);
     if (error) {
       toast({ title: "Error", description: "Failed to delete coupon.", variant: "destructive" });
     } else {
@@ -132,110 +129,117 @@ export function AdminCouponsTab() {
     }
   };
 
-  const q = searchQuery.trim().toLowerCase();
-  const filteredCoupons = coupons.filter((c: any) => 
-    c.code.toLowerCase().includes(q) || 
-    (c.agent_profiles?.store_name ?? "Global Platform").toLowerCase().includes(q)
+  const isCouponExhausted = (coupon: any) => Number(coupon.current_uses) >= Number(coupon.max_uses);
+  const liveCouponCount = coupons.filter((coupon: any) => coupon.active && !isCouponExhausted(coupon)).length;
+  const totalRedemptions = coupons.reduce((runningTotal: number, coupon: any) => runningTotal + Number(coupon.current_uses ?? 0), 0);
+  const platformCouponCount = coupons.filter((coupon: any) => !coupon.agent_profiles).length;
+
+  const normalizedSearch = searchText.trim().toLowerCase();
+  const visibleCoupons = coupons.filter(
+    (coupon: any) =>
+      coupon.code.toLowerCase().includes(normalizedSearch) ||
+      (coupon.agent_profiles?.store_name ?? "Global Platform").toLowerCase().includes(normalizedSearch),
   );
 
+  const createCouponButton = (
+    <Button onClick={() => setIsCreateDialogOpen(true)} size="sm" className="h-9 rounded-lg text-xs font-semibold">
+      <Plus className="mr-1.5 h-4 w-4" /> New coupon
+    </Button>
+  );
+
+  if (isLoading) return <AdminListSkeleton rowCount={5} />;
+
   return (
-    <div className="space-y-6 animate-in fade-in duration-300">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between rounded-[2rem] border border-border/45 bg-card p-6 md:p-8 shadow-soft">
-        <div>
-          <h2 className="text-xl font-bold flex items-center gap-2 text-foreground">
-            <Gift className="h-5.5 w-5.5 text-rose-500" /> Promo Coupons & Vouchers
-          </h2>
-          <p className="mt-1 text-xs text-muted-foreground">Manage global platform-wide vouchers and track agent-sponsored discount codes.</p>
-        </div>
+    <div className="space-y-4 md:space-y-5">
+      <AdminStatGrid>
+        <AdminStatTile label="All coupons" value={coupons.length.toLocaleString()} icon={Gift} />
+        <AdminStatTile label="Live now" value={liveCouponCount.toLocaleString()} icon={CheckCircle2} tone="success" />
+        <AdminStatTile label="Redemptions" value={totalRedemptions.toLocaleString()} icon={Gift} tone="primary" />
+        <AdminStatTile label="Platform-sponsored" value={platformCouponCount.toLocaleString()} icon={Globe2} tone="info" hint={`${coupons.length - platformCouponCount} by agent stores`} />
+      </AdminStatGrid>
 
-        <Button 
-          onClick={() => setCreateOpen(true)}
-          className="h-10.5 rounded-xl bg-primary hover:bg-primary/95 text-primary-foreground font-bold px-5 flex items-center gap-1.5 shadow-soft transition-all hover:scale-105 active:scale-95 shrink-0 self-start sm:self-auto text-xs"
-        >
-          <Gift className="h-4 w-4" /> Create Platform Coupon
-        </Button>
-      </div>
-
-      <div className="flex items-center gap-3 rounded-xl border border-border/60 bg-background/50 px-4 py-2.5 shadow-sm focus-within:ring-2 focus-within:ring-primary/20 transition-all">
-        <Search className="h-4 w-4 text-muted-foreground/60" />
-        <input
-          type="text"
-          placeholder="Search by code, sponsor..."
-          value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
-          className="w-full bg-transparent text-xs font-semibold outline-none placeholder:text-muted-foreground/50 text-foreground"
-        />
-      </div>
-
-      {isLoading ? (
-        <div className="flex items-center justify-center py-20">
-          <Loader2 className="h-6 w-6 animate-spin text-primary" />
-        </div>
-      ) : filteredCoupons.length === 0 ? (
-        <div className="text-center py-16 border border-border/40 rounded-[2rem] bg-card/25 space-y-4 shadow-soft">
-          <Gift className="mx-auto h-12 w-12 text-muted-foreground/30 animate-bounce" />
-          <div>
-            <p className="font-bold text-foreground text-sm">No promo coupons found</p>
-            <p className="text-xs text-muted-foreground/80 mt-1">Get started by creating a platform-wide coupon.</p>
-          </div>
-        </div>
-      ) : (
-        <div className="overflow-hidden rounded-[2rem] border border-border/45 bg-card shadow-soft">
-          <div className="overflow-x-auto">
-            <table className="w-full text-xs text-left">
+      <AdminPanel
+        divided
+        title="Promo codes"
+        description="Platform-wide vouchers and codes sponsored by agent stores."
+        actions={
+          <>
+            <AdminSearchInput value={searchText} onChange={setSearchText} placeholder="Code or store" />
+            {createCouponButton}
+          </>
+        }
+      >
+        {visibleCoupons.length === 0 ? (
+          <AdminEmptyState
+            icon={Gift}
+            title={searchText ? "No coupons match your search" : "No promo coupons yet"}
+            description={searchText ? undefined : "Create a platform-wide coupon to get started."}
+            action={searchText ? undefined : createCouponButton}
+          />
+        ) : (
+          <div className={adminTable.wrapper}>
+            <table className={`${adminTable.table} min-w-[720px]`}>
               <thead>
-                <tr className="border-b border-border/40 bg-secondary/30 text-muted-foreground/80 font-bold uppercase tracking-widest">
-                  <th className="px-6 py-4">Promo Code</th>
-                  <th className="px-6 py-4">Discount</th>
-                  <th className="px-6 py-4">Sponsor / Store</th>
-                  <th className="px-6 py-4">Uses</th>
-                  <th className="px-6 py-4">Status</th>
-                  <th className="px-6 py-4 text-right">Actions</th>
+                <tr className={adminTable.headRow}>
+                  <th className={adminTable.headCell}>Code</th>
+                  <th className={adminTable.headCell}>Discount</th>
+                  <th className={adminTable.headCell}>Sponsor</th>
+                  <th className={adminTable.headCell}>Uses</th>
+                  <th className={adminTable.headCell}>Status</th>
+                  <th className={`${adminTable.headCell} text-right`}>Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-border/30">
-                {filteredCoupons.map((c: any) => {
-                  const isExhausted = Number(c.current_uses) >= Number(c.max_uses);
-                  const isActive = c.active && !isExhausted;
+              <tbody className={adminTable.body}>
+                {visibleCoupons.map((coupon: any) => {
+                  const isExhausted = isCouponExhausted(coupon);
+                  const isLive = coupon.active && !isExhausted;
+                  const usageRatio = Math.min(Number(coupon.current_uses) / Math.max(Number(coupon.max_uses), 1), 1);
                   return (
-                    <tr key={c.id} className="group hover:bg-primary/[0.01] transition-colors">
-                      <td className="px-6 py-4 font-mono font-bold uppercase text-foreground text-sm tracking-wider group-hover:text-primary transition-colors">{c.code}</td>
-                      <td className="px-6 py-4 font-bold text-rose-500 text-sm">{formatGHS(c.discount_amount)}</td>
-                      <td className="px-6 py-4">
-                        {c.agent_profiles ? (
-                          <div className="flex flex-col">
-                            <span className="font-bold text-foreground">{c.agent_profiles.store_name}</span>
-                            <span className="text-[9px] text-muted-foreground/85 font-mono">Store: /store/{c.agent_profiles.store_slug}</span>
-                          </div>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[9px] font-bold uppercase bg-primary/10 text-primary border border-primary/20 shadow-sm">
-                            Global Platform
+                    <tr key={coupon.id} className={adminTable.row}>
+                      <td className={`${adminTable.cell} font-mono font-semibold uppercase tracking-wider text-foreground`}>{coupon.code}</td>
+                      <td className={`${adminTable.cell} font-semibold tabular-nums text-foreground`}>{formatGHS(coupon.discount_amount)}</td>
+                      <td className={adminTable.cell}>
+                        {coupon.agent_profiles ? (
+                          <span className="flex items-center gap-2">
+                            <Store className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                            <span>
+                              <span className="block font-medium text-foreground">{coupon.agent_profiles.store_name}</span>
+                              <span className="block font-mono text-xs text-muted-foreground">/store/{coupon.agent_profiles.store_slug}</span>
+                            </span>
                           </span>
+                        ) : (
+                          <AdminBadge tone="primary"><Globe2 className="h-3 w-3" />Platform</AdminBadge>
                         )}
                       </td>
-                      <td className="px-6 py-4 font-semibold text-muted-foreground/90 tabular-nums">
-                        {c.current_uses} / {c.max_uses}
-                      </td>
-                      <td className="px-6 py-4">
-                        <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[9px] font-bold uppercase tracking-wider ${isActive ? 'bg-emerald-500/10 text-emerald-500 border border-emerald-500/20' : 'bg-secondary text-muted-foreground border border-border'}`}>
-                          {isActive ? "Active" : isExhausted ? "Exhausted" : "Inactive"}
+                      <td className={adminTable.cell}>
+                        <span className="block text-xs tabular-nums text-muted-foreground">
+                          <span className="font-semibold text-foreground">{coupon.current_uses}</span> / {coupon.max_uses}
+                        </span>
+                        <span className="mt-1 block h-1 w-24 overflow-hidden rounded-full bg-secondary">
+                          <span className="block h-full rounded-full bg-primary" style={{ width: `${usageRatio * 100}%` }} />
                         </span>
                       </td>
-                      <td className="px-6 py-4 text-right">
-                        <div className="flex items-center justify-end gap-2">
+                      <td className={adminTable.cell}>
+                        <AdminBadge tone={isLive ? "success" : isExhausted ? "warning" : "neutral"}>
+                          {isLive ? "Active" : isExhausted ? "Used up" : "Inactive"}
+                        </AdminBadge>
+                      </td>
+                      <td className={`${adminTable.cell} text-right`}>
+                        <div className="flex items-center justify-end gap-1.5">
                           <Button
                             variant="outline"
                             size="sm"
-                            className={`h-8 rounded-xl text-xs font-bold bg-background/50 transition-all ${c.active ? "text-amber-500 border-amber-500/20 hover:bg-amber-500/10 hover:border-amber-500/30" : "text-emerald-500 border-emerald-500/20 hover:bg-emerald-500/10 hover:border-emerald-500/30"}`}
-                            onClick={() => toggleCouponActive(c.id, c.active)}
+                            className="h-8 rounded-lg text-xs font-medium"
+                            onClick={() => toggleCouponActive(coupon.id, coupon.active)}
                           >
-                            {c.active ? "Deactivate" : "Activate"}
+                            {coupon.active ? "Deactivate" : "Activate"}
                           </Button>
                           <Button
                             variant="ghost"
                             size="sm"
-                            className="h-8 w-8 rounded-xl p-0 text-destructive border border-border/30 hover:bg-destructive/10 hover:border-destructive/20 transition-all"
-                            onClick={() => deleteCoupon(c.id)}
+                            aria-label={`Delete coupon ${coupon.code}`}
+                            className="h-8 w-8 rounded-lg p-0 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                            onClick={() => deleteCoupon(coupon.id)}
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </Button>
@@ -247,85 +251,84 @@ export function AdminCouponsTab() {
               </tbody>
             </table>
           </div>
-        </div>
-      )}
+        )}
+      </AdminPanel>
 
-      <Dialog open={createOpen} onOpenChange={setCreateOpen}>
-        <DialogContent className="w-[94vw] max-w-md rounded-[2rem] border border-border/50 p-6 md:p-8 bg-card shadow-float">
+      <Dialog open={isCreateDialogOpen} onOpenChange={setIsCreateDialogOpen}>
+        <DialogContent className="w-[94vw] max-w-md rounded-xl border border-border bg-card p-6">
           <DialogHeader>
-            <DialogTitle className="text-left text-lg font-bold text-foreground flex items-center gap-2">
-              <Gift className="h-5.5 w-5.5 text-rose-500" /> Create Platform Coupon
-            </DialogTitle>
-            <DialogDescription className="text-left text-xs text-muted-foreground/80 mt-1 leading-relaxed">
-              Add a new promo discount code. It can be a global admin coupon or assigned to a specific store.
+            <DialogTitle className="text-left text-base font-semibold text-foreground">New promo coupon</DialogTitle>
+            <DialogDescription className="text-left text-xs text-muted-foreground">
+              Make it platform-wide, or assign it to one agent store.
             </DialogDescription>
           </DialogHeader>
 
-          <form onSubmit={handleCreateCoupon} className="space-y-4 pt-3">
-            <div className="space-y-1.5">
-              <label className="block text-xs font-bold uppercase tracking-wider text-muted-foreground">Promo Code</label>
+          <form onSubmit={handleCreateCoupon} className="space-y-4 pt-2">
+            <div>
+              <AdminFieldLabel htmlFor="coupon-code">Promo code</AdminFieldLabel>
               <Input
+                id="coupon-code"
                 placeholder="e.g. WELCOME10"
-                value={code}
-                onChange={(e) => setCode(e.target.value)}
-                className="h-10.5 rounded-xl border-border/60 bg-background/50 font-semibold uppercase focus-visible:ring-primary/20 text-foreground placeholder:text-muted-foreground/30 text-xs"
+                value={newCouponCode}
+                onChange={(changeEvent) => setNewCouponCode(changeEvent.target.value)}
+                className="h-9 rounded-lg font-mono uppercase"
                 required
               />
-              <p className="text-[9px] text-muted-foreground/75 font-medium">Case-insensitive alphanumeric string.</p>
+              <p className="mt-1 text-xs text-muted-foreground">Letters and numbers; customers can type it in any case.</p>
             </div>
 
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-1.5">
-                <label className="block text-xs font-bold uppercase tracking-wider text-muted-foreground">Discount (GHS)</label>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <AdminFieldLabel htmlFor="coupon-discount">Discount (GHS)</AdminFieldLabel>
                 <Input
+                  id="coupon-discount"
                   type="number"
                   step="0.1"
-                  placeholder="e.g. 10.00"
-                  value={discountAmount}
-                  onChange={(e) => setDiscountAmount(e.target.value)}
-                  className="h-10.5 rounded-xl border-border/60 bg-background/50 font-semibold focus-visible:ring-primary/20 text-foreground text-xs placeholder:text-muted-foreground/30"
+                  placeholder="10.00"
+                  value={newDiscountAmount}
+                  onChange={(changeEvent) => setNewDiscountAmount(changeEvent.target.value)}
+                  className="h-9 rounded-lg"
                   required
                 />
               </div>
-
-              <div className="space-y-1.5">
-                <label className="block text-xs font-bold uppercase tracking-wider text-muted-foreground">Max Uses</label>
+              <div>
+                <AdminFieldLabel htmlFor="coupon-max-uses">Max uses</AdminFieldLabel>
                 <Input
+                  id="coupon-max-uses"
                   type="number"
-                  placeholder="e.g. 500"
-                  value={maxUses}
-                  onChange={(e) => setMaxUses(e.target.value)}
-                  className="h-10.5 rounded-xl border-border/60 bg-background/50 font-semibold focus-visible:ring-primary/20 text-foreground text-xs placeholder:text-muted-foreground/30"
+                  placeholder="500"
+                  value={newMaxUses}
+                  onChange={(changeEvent) => setNewMaxUses(changeEvent.target.value)}
+                  className="h-9 rounded-lg"
                   required
                 />
               </div>
             </div>
 
-            <div className="space-y-1.5">
-              <label className="block text-xs font-bold uppercase tracking-wider text-muted-foreground">Assign to Store (Optional)</label>
+            <div>
+              <AdminFieldLabel htmlFor="coupon-sponsor">Sponsor</AdminFieldLabel>
               <select
-                value={agentId}
-                onChange={(e) => setAgentId(e.target.value)}
-                className="w-full h-10.5 rounded-xl border border-border/60 bg-background/50 px-4 text-xs font-semibold focus:ring-2 focus:ring-primary/20 focus:outline-none text-foreground cursor-pointer"
+                id="coupon-sponsor"
+                value={newSponsorAgentId}
+                onChange={(changeEvent) => setNewSponsorAgentId(changeEvent.target.value)}
+                className={adminInputClassName}
               >
-                <option value="">Global Coupon (Platform Sponsored)</option>
-                {agents.map((ag: any) => (
-                  <option key={ag.id} value={ag.id}>
-                    {ag.store_name} (/store/{ag.store_slug})
+                <option value="">Platform (all stores)</option>
+                {activeAgentStores.map((agentStore: any) => (
+                  <option key={agentStore.id} value={agentStore.id}>
+                    {agentStore.store_name} (/store/{agentStore.store_slug})
                   </option>
                 ))}
               </select>
-              <p className="text-[9px] text-muted-foreground/75 font-medium">Leave as Global if the coupon is sponsored by the platform for all stores.</p>
             </div>
 
-            <div className="pt-3">
-              <Button
-                type="submit"
-                disabled={isSubmitting}
-                className="w-full h-11 rounded-xl font-bold bg-primary hover:bg-primary/95 text-primary-foreground transition-all hover:scale-[1.02] active:scale-[0.98] text-xs shadow-soft"
-              >
-                {isSubmitting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Gift className="mr-2 h-4 w-4" />}
-                Generate Coupon Code
+            <div className="flex justify-end gap-2 pt-2">
+              <Button type="button" variant="ghost" className="h-9 rounded-lg text-xs" onClick={() => setIsCreateDialogOpen(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={isSubmitting} className="h-9 rounded-lg text-xs font-semibold">
+                {isSubmitting && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}
+                Create coupon
               </Button>
             </div>
           </form>

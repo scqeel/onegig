@@ -501,7 +501,7 @@ export function AdminTournamentsTab() {
   return (
     <div className="space-y-6">
       {/* Admin Spar Sub-Tabs: Tournaments & Challenges | Win Levels | Player Rankings */}
-      <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-border bg-card p-2 shadow-soft">
+      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-card p-2">
         {(
           [
             { id: "events", label: `Tournaments & Challenges (${tournaments.length})`, icon: Trophy },
@@ -516,7 +516,7 @@ export function AdminTournamentsTab() {
             className={cn(
               "inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition-all",
               subTab === id
-                ? "bg-primary text-primary-foreground shadow-soft"
+                ? "bg-primary text-primary-foreground"
                 : "text-muted-foreground hover:bg-secondary hover:text-foreground",
             )}
           >
@@ -529,9 +529,9 @@ export function AdminTournamentsTab() {
       {/* ── SUB-TAB 2: ADMIN WIN LEVELS CRUD ── */}
       {subTab === "levels" && (
         <div className="space-y-5">
-          <form onSubmit={handleCreateLevel} className="rounded-2xl border border-border bg-card p-5 shadow-soft sm:p-6">
+          <form onSubmit={handleCreateLevel} className="rounded-xl border border-border bg-card p-5 sm:p-6">
             <div className="mb-4 flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-violet-500/15 text-violet-500">
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-violet-500/15 text-violet-500">
                 <Award className="h-5 w-5" />
               </div>
               <div>
@@ -560,7 +560,7 @@ export function AdminTournamentsTab() {
                 <select
                   value={newLvlColor}
                   onChange={(e) => setNewLvlColor(e.target.value as LevelBadgeColor)}
-                  className="h-10 w-full rounded-xl border border-border bg-background px-3 text-xs font-semibold capitalize"
+                  className="h-10 w-full rounded-lg border border-border bg-background px-3 text-xs font-semibold capitalize"
                 >
                   {LEVEL_COLORS.map((c) => (
                     <option key={c} value={c}>
@@ -581,14 +581,14 @@ export function AdminTournamentsTab() {
             </Button>
           </form>
 
-          <div className="rounded-2xl border border-border bg-card p-5 shadow-soft">
+          <div className="rounded-xl border border-border bg-card p-5">
             <h3 className="mb-3 text-sm font-bold text-foreground">Configured Spar Levels ({levels.length})</h3>
             <div className="space-y-2.5">
               {levels.map((lvl) => {
                 const isEditing = editingLevelId === lvl.id;
                 const style = getLevelColorClasses(lvl.badge_color);
                 return (
-                  <div key={lvl.id} className="rounded-xl border border-border bg-background p-3.5">
+                  <div key={lvl.id} className="rounded-lg border border-border bg-background p-3.5">
                     {isEditing ? (
                       <div className="space-y-3">
                         <div className="grid gap-2.5 sm:grid-cols-4">
@@ -651,7 +651,7 @@ export function AdminTournamentsTab() {
                       <div className="flex flex-wrap items-center justify-between gap-3">
                         <div className="min-w-0 space-y-0.5">
                           <div className="flex flex-wrap items-center gap-2">
-                            <span className={cn("inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-extrabold", style.badge)}>
+                            <span className={cn("inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-bold", style.badge)}>
                               Lv.{lvl.level_number} {lvl.name}
                             </span>
                             <span className="font-mono text-xs font-bold text-foreground">
@@ -702,7 +702,7 @@ export function AdminTournamentsTab() {
 
       {/* ── SUB-TAB 3: WIN-RANKED PLAYER LEADERBOARD ── */}
       {subTab === "rankings" && (
-        <div className="rounded-2xl border border-border bg-card p-5 shadow-soft">
+        <div className="rounded-xl border border-border bg-card p-5">
           <div className="mb-4 flex items-center justify-between gap-2">
             <div>
               <h2 className="text-base font-bold text-foreground">Player Rankings (Sorted by Wins)</h2>
@@ -737,16 +737,16 @@ export function AdminTournamentsTab() {
                 return (
                   <div
                     key={p.player_key}
-                    className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-background px-3.5 py-2.5"
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-background px-3.5 py-2.5"
                   >
                     <div className="flex min-w-0 items-center gap-3">
-                      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-secondary font-mono text-xs font-extrabold">
+                      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-secondary font-mono text-xs font-bold">
                         #{idx + 1}
                       </span>
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span className="truncate text-sm font-bold text-foreground">{p.display_name}</span>
-                          <span className={cn("inline-flex rounded-full border px-2 py-0.5 text-[10px] font-extrabold", style.badge)}>
+                          <span className={cn("inline-flex rounded-full border px-2 py-0.5 text-[10px] font-bold", style.badge)}>
                             Lv.{lvl.current.level_number} {lvl.current.name}
                           </span>
                         </div>
@@ -798,7 +798,7 @@ export function AdminTournamentsTab() {
                         </>
                       ) : (
                         <>
-                          <span className="font-mono text-sm font-extrabold text-foreground">{p.wins} Wins</span>
+                          <span className="font-mono text-sm font-bold text-foreground">{p.wins} Wins</span>
                           <Button
                             type="button"
                             size="sm"
@@ -823,13 +823,13 @@ export function AdminTournamentsTab() {
       {subTab === "events" && (
         <>
       {/* Create Tournament / Challenge Card */}
-      <form onSubmit={handleCreateTournament} className="rounded-2xl border border-border bg-card p-5 shadow-soft sm:p-6">
+      <form onSubmit={handleCreateTournament} className="rounded-xl border border-border bg-card p-5 sm:p-6">
         <div className="mb-5 flex items-center gap-3">
-          <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-amber-500/15 text-amber-500">
+          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-amber-500/15 text-amber-500">
             {eventType === "challenge" ? <Swords className="h-5 w-5 text-violet-500" /> : <Trophy className="h-5 w-5" />}
           </div>
           <div>
-            <h2 className="text-lg font-bold text-foreground">Launch Spar Tournament or Challenge</h2>
+            <h2 className="text-base font-semibold text-foreground">Launch Spar Tournament or Challenge</h2>
             <p className="text-xs text-muted-foreground">
               Set a Money or Data Bundle prize, choose the required Win Level, and notify players via Web Push & SMS.
             </p>
@@ -873,7 +873,7 @@ export function AdminTournamentsTab() {
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder={eventType === "challenge" ? "e.g. Challenger 10-Win Cash Duel" : "e.g. Friday Spar Championship"}
-              className="h-11 rounded-xl"
+              className="h-10 rounded-lg"
             />
           </div>
 
@@ -887,7 +887,7 @@ export function AdminTournamentsTab() {
                 const found = levels.find((l) => l.id === id);
                 setMinWinsInput(String(found ? found.min_wins : 0));
               }}
-              className="h-11 w-full rounded-xl border border-border bg-background px-3 text-xs font-semibold text-foreground"
+              className="h-10 w-full rounded-lg border border-border bg-background px-3 text-xs font-semibold text-foreground"
             >
               <option value="">Open to All Levels (or custom wins)</option>
               {levels.map((lvl) => (
@@ -906,7 +906,7 @@ export function AdminTournamentsTab() {
               value={minWinsInput}
               onChange={(e) => setMinWinsInput(e.target.value)}
               placeholder="0"
-              className="h-11 rounded-xl font-mono font-bold"
+              className="h-10 rounded-lg font-mono font-bold"
             />
           </div>
 
@@ -950,7 +950,7 @@ export function AdminTournamentsTab() {
                 value={prizeAmount}
                 onChange={(e) => setPrizeAmount(e.target.value)}
                 placeholder="50"
-                className="h-11 rounded-xl font-mono font-bold"
+                className="h-10 rounded-lg font-mono font-bold"
               />
             </div>
           ) : (
@@ -959,7 +959,7 @@ export function AdminTournamentsTab() {
               <select
                 value={prizeBundleId}
                 onChange={(e) => setPrizeBundleId(e.target.value)}
-                className="h-11 w-full rounded-xl border border-input bg-background px-3 text-sm font-medium text-foreground"
+                className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm font-medium text-foreground"
               >
                 <option value="">Choose a bundle…</option>
                 {bundles.map((b: any) => {
@@ -981,7 +981,7 @@ export function AdminTournamentsTab() {
               <select
                 value={maxPlayers}
                 onChange={(e) => setMaxPlayers(Number(e.target.value))}
-                className="h-11 w-full rounded-xl border border-input bg-background px-2.5 text-sm font-bold text-foreground"
+                className="h-10 w-full rounded-lg border border-input bg-background px-2.5 text-sm font-bold text-foreground"
               >
                 {MAX_PLAYERS_OPTIONS.map((n) => (
                   <option key={n} value={n}>
@@ -995,7 +995,7 @@ export function AdminTournamentsTab() {
               <select
                 value={targetScore}
                 onChange={(e) => setTargetScore(Number(e.target.value) as 5 | 10)}
-                className="h-11 w-full rounded-xl border border-input bg-background px-2.5 text-sm font-bold text-foreground"
+                className="h-10 w-full rounded-lg border border-input bg-background px-2.5 text-sm font-bold text-foreground"
               >
                 <option value={5}>5 pts</option>
                 <option value={10}>10 pts</option>
@@ -1009,7 +1009,7 @@ export function AdminTournamentsTab() {
                 step="0.5"
                 value={startsInHours}
                 onChange={(e) => setStartsInHours(e.target.value)}
-                className="h-11 rounded-xl font-bold"
+                className="h-10 rounded-lg font-bold"
               />
             </div>
           </div>
@@ -1027,7 +1027,7 @@ export function AdminTournamentsTab() {
         </div>
 
         {/* Launch Alert Channels */}
-        <div className="mt-4 rounded-xl border border-border bg-secondary/35 p-4">
+        <div className="mt-4 rounded-lg border border-border bg-secondary/35 p-4">
           <p className="mb-2.5 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-muted-foreground">
             <Megaphone className="h-3.5 w-3.5" /> Launch Notifications
           </p>
@@ -1075,7 +1075,7 @@ export function AdminTournamentsTab() {
           </div>
         </div>
 
-        <Button type="submit" disabled={creating} className="mt-4 h-11 rounded-xl px-6 text-sm font-bold">
+        <Button type="submit" disabled={creating} className="mt-4 h-10 rounded-lg px-6 text-sm font-bold">
           {creating ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Plus className="mr-2 h-4 w-4" />}
           Create & Launch Tournament
         </Button>
@@ -1083,7 +1083,7 @@ export function AdminTournamentsTab() {
 
       {/* Manage Tournaments */}
       <div className="grid gap-5 lg:grid-cols-[340px_minmax(0,1fr)]">
-        <div className="rounded-2xl border border-border bg-card p-4 shadow-soft">
+        <div className="rounded-xl border border-border bg-card p-4">
           <div className="mb-3 flex items-center justify-between">
             <h3 className="text-sm font-bold text-foreground">All Tournaments ({tournaments.length})</h3>
             <Button
@@ -1163,10 +1163,10 @@ export function AdminTournamentsTab() {
 
         {/* Selected Tournament Controls */}
         {selectedTournament && (
-          <div className="space-y-4 rounded-2xl border border-border bg-card p-5 shadow-soft">
+          <div className="space-y-4 rounded-xl border border-border bg-card p-5">
             <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-4">
               <div>
-                <h3 className="text-lg font-extrabold text-foreground">{selectedTournament.title}</h3>
+                <h3 className="text-sm font-semibold text-foreground">{selectedTournament.title}</h3>
                 <p className="mt-0.5 text-xs text-muted-foreground">
                   Prize: <strong className="text-foreground">{selectedTournament.prize_label}</strong> · First to{" "}
                   {selectedTournament.target_score} pts · {entries.length}/{selectedTournament.max_players} players
@@ -1335,7 +1335,7 @@ export function AdminTournamentsTab() {
                   {entries.map((e, i) => (
                     <div
                       key={e.id}
-                      className="flex items-center justify-between rounded-xl border border-border bg-background px-3 py-2 text-xs"
+                      className="flex items-center justify-between rounded-lg border border-border bg-background px-3 py-2 text-xs"
                     >
                       <span className="font-bold text-foreground">
                         #{i + 1} {e.display_name}
@@ -1357,7 +1357,7 @@ export function AdminTournamentsTab() {
                   {rooms.map((r) => (
                     <div
                       key={r.id}
-                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-background px-3 py-2 text-xs"
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-background px-3 py-2 text-xs"
                     >
                       <span className="font-semibold text-foreground">
                         R{(r as any).tournament_round || 1} · {r.host_name} ({r.game_state?.scores?.human ?? 0}) vs{" "}
@@ -1396,7 +1396,7 @@ export function AdminTournamentsTab() {
                     <select
                       value={winnerKeyInput}
                       onChange={(e) => setWinnerKeyInput(e.target.value)}
-                      className="h-10 rounded-xl border border-input bg-background px-3 text-xs font-semibold"
+                      className="h-10 rounded-lg border border-input bg-background px-3 text-xs font-semibold"
                     >
                       <option value="">Select Champion…</option>
                       {entries.map((e) => (

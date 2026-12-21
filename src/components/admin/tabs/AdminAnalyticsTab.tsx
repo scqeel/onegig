@@ -1,364 +1,342 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { 
-  ArrowDownRight, ArrowUpRight, BarChart3, CheckCircle2, 
-  DollarSign, Download, Percent, RefreshCw, ShoppingCart, 
-  TrendingUp, Users, Wallet, Zap 
-} from "lucide-react";
-import { 
-  LineChart, Line, BarChart, Bar, XAxis, YAxis, 
-  CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer, 
-  PieChart, Pie, Cell 
-} from "recharts";
+import { DollarSign, Download, HelpCircle, Percent, RefreshCw, TrendingUp, Users } from "lucide-react";
+import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
 import { formatGHS } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import {
+  AdminEmptyState,
+  AdminPanel,
+  AdminSegmentedControl,
+  AdminSkeleton,
+  AdminStatGrid,
+  AdminStatTile,
+} from "@/components/admin/ui/AdminUi";
 
-const CARRIER_COLORS: Record<string, string> = {
-  MTN: "#eab308",      // Yellow-500
-  Telecel: "#f43f5e",  // Rose-500
-  AirtelTigo: "#0284c7", // Sky-600
-  Other: "#a855f7",    // Purple-500
+type AnalyticsTimeframe = "7d" | "30d" | "all";
+type TrendMeasure = "revenue" | "platformShare" | "orders";
+
+interface DailyFinancials {
+  dayKey: string;
+  dayLabel: string;
+  revenue: number;
+  platformShare: number;
+  orders: number;
+}
+
+const TIMEFRAME_DAY_COUNTS: Record<Exclude<AnalyticsTimeframe, "all">, number> = { "7d": 7, "30d": 30 };
+
+const TIMEFRAME_LABELS: Record<AnalyticsTimeframe, string> = {
+  "7d": "last 7 days",
+  "30d": "last 30 days",
+  all: "all time",
 };
 
-export function AdminAnalyticsTab() {
-  const [timeframe, setTimeframe] = useState<"7d" | "30d" | "all">("30d");
+const TREND_MEASURE_LABELS: Record<TrendMeasure, string> = {
+  revenue: "Gross sales",
+  platformShare: "Platform share",
+  orders: "Orders",
+};
 
-  const { data, isLoading, refetch } = useQuery({
+function carrierNameFor(networkName: string) {
+  const lowerNetworkName = networkName.toLowerCase();
+  if (lowerNetworkName.includes("mtn")) return "MTN";
+  if (lowerNetworkName.includes("telecel") || lowerNetworkName.includes("vodafone")) return "Telecel";
+  if (lowerNetworkName.includes("airtel") || lowerNetworkName.includes("at")) return "AirtelTigo";
+  return "Other";
+}
+
+function localDayKey(dateValue: Date) {
+  return `${dateValue.getFullYear()}-${String(dateValue.getMonth() + 1).padStart(2, "0")}-${String(dateValue.getDate()).padStart(2, "0")}`;
+}
+
+function dayLabelFor(dateValue: Date) {
+  return dateValue.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+}
+
+export function AdminAnalyticsTab() {
+  const [timeframe, setTimeframe] = useState<AnalyticsTimeframe>("30d");
+  const [trendMeasure, setTrendMeasure] = useState<TrendMeasure>("revenue");
+
+  const { data: financials, isLoading, isFetching, refetch } = useQuery({
     queryKey: ["admin-analytics-metrics", timeframe],
     queryFn: async () => {
-      let query = supabase
+      // Orders carry no provider (wholesale) cost, so the figures below stop at the platform's share before that cost.
+      let ordersQuery = supabase
         .from("orders")
         .select(`
-          id, sell_price, cost_price, agent_profit, parent_agent_profit, 
+          id, sell_price, agent_profit, parent_agent_profit,
           status, payment_status, created_at,
-          bundle:bundles(size_label),
           network:networks(name)
         `)
         .order("created_at", { ascending: true });
 
-      const now = new Date();
-      if (timeframe === "7d") {
-        const d = new Date();
-        d.setDate(d.getDate() - 7);
-        query = query.gte("created_at", d.toISOString());
-      } else if (timeframe === "30d") {
-        const d = new Date();
-        d.setDate(d.getDate() - 30);
-        query = query.gte("created_at", d.toISOString());
+      const windowStart = new Date();
+      windowStart.setHours(0, 0, 0, 0);
+      if (timeframe !== "all") {
+        windowStart.setDate(windowStart.getDate() - (TIMEFRAME_DAY_COUNTS[timeframe] - 1));
+        ordersQuery = ordersQuery.gte("created_at", windowStart.toISOString());
       }
 
-      const { data: rawOrders, error } = await query;
+      const { data: orderRows, error } = await ordersQuery;
       if (error) throw error;
 
-      const orders = rawOrders || [];
-      const paidOrders = orders.filter((o: any) => o.payment_status === "paid" || o.status === "delivered");
+      const fulfilledOrders = (orderRows ?? []).filter(
+        (orderRow: any) => orderRow.payment_status === "paid" || orderRow.status === "delivered",
+      );
 
-      // Aggregate overall financials
+      // For a fixed window, pre-fill every day so quiet days show as zero instead of disappearing.
+      const dailyFinancialsByKey = new Map<string, DailyFinancials>();
+      if (timeframe !== "all") {
+        for (let dayOffset = 0; dayOffset < TIMEFRAME_DAY_COUNTS[timeframe]; dayOffset++) {
+          const windowDay = new Date(windowStart);
+          windowDay.setDate(windowDay.getDate() + dayOffset);
+          dailyFinancialsByKey.set(localDayKey(windowDay), {
+            dayKey: localDayKey(windowDay),
+            dayLabel: dayLabelFor(windowDay),
+            revenue: 0,
+            platformShare: 0,
+            orders: 0,
+          });
+        }
+      }
+
       let grossRevenue = 0;
-      let totalCost = 0;
       let totalAgentProfits = 0;
       let totalParentProfits = 0;
+      const salesByCarrier = new Map<string, { carrierName: string; revenue: number; orderCount: number }>();
 
-      // Carrier breakdown map
-      const carrierMap: Record<string, { gmv: number; count: number }> = {
-        MTN: { gmv: 0, count: 0 },
-        Telecel: { gmv: 0, count: 0 },
-        AirtelTigo: { gmv: 0, count: 0 },
-      };
-
-      // Daily trend map
-      const dailyMap: Record<string, { date: string; revenue: number; profit: number; orders: number }> = {};
-
-      for (const ord of paidOrders) {
-        const sellPrice = Number(ord.sell_price || 0);
-        const costPrice = Number(ord.cost_price || 0);
-        const agentProfit = Number(ord.agent_profit || 0);
-        const parentProfit = Number(ord.parent_agent_profit || 0);
+      for (const fulfilledOrder of fulfilledOrders as any[]) {
+        const sellPrice = Number(fulfilledOrder.sell_price || 0);
+        const agentProfit = Number(fulfilledOrder.agent_profit || 0);
+        const parentProfit = Number(fulfilledOrder.parent_agent_profit || 0);
 
         grossRevenue += sellPrice;
-        totalCost += costPrice;
         totalAgentProfits += agentProfit;
         totalParentProfits += parentProfit;
 
-        // Carrier mapping
-        const netName = String(ord.network?.name || "");
-        let carrierKey = "Other";
-        if (netName.toLowerCase().includes("mtn")) carrierKey = "MTN";
-        else if (netName.toLowerCase().includes("telecel") || netName.toLowerCase().includes("vodafone")) carrierKey = "Telecel";
-        else if (netName.toLowerCase().includes("airtel") || netName.toLowerCase().includes("at")) carrierKey = "AirtelTigo";
+        const carrierName = carrierNameFor(String(fulfilledOrder.network?.name || ""));
+        const carrierSales = salesByCarrier.get(carrierName) ?? { carrierName, revenue: 0, orderCount: 0 };
+        carrierSales.revenue += sellPrice;
+        carrierSales.orderCount += 1;
+        salesByCarrier.set(carrierName, carrierSales);
 
-        if (!carrierMap[carrierKey]) carrierMap[carrierKey] = { gmv: 0, count: 0 };
-        carrierMap[carrierKey].gmv += sellPrice;
-        carrierMap[carrierKey].count += 1;
-
-        // Date trend mapping (YYYY-MM-DD)
-        const dateStr = new Date(ord.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric" });
-        if (!dailyMap[dateStr]) {
-          dailyMap[dateStr] = { date: dateStr, revenue: 0, profit: 0, orders: 0 };
-        }
-        dailyMap[dateStr].revenue += sellPrice;
-        // Platform Net Profit = Revenue - Provider Cost - Agent Profit - Parent Override
-        const orderNetProfit = sellPrice - costPrice - agentProfit - parentProfit;
-        dailyMap[dateStr].profit += Math.max(0, orderNetProfit);
-        dailyMap[dateStr].orders += 1;
+        const orderDate = new Date(fulfilledOrder.created_at);
+        const orderDayKey = localDayKey(orderDate);
+        const dayFinancials =
+          dailyFinancialsByKey.get(orderDayKey) ??
+          { dayKey: orderDayKey, dayLabel: dayLabelFor(orderDate), revenue: 0, platformShare: 0, orders: 0 };
+        dayFinancials.revenue += sellPrice;
+        dayFinancials.platformShare += Math.max(0, sellPrice - agentProfit - parentProfit);
+        dayFinancials.orders += 1;
+        dailyFinancialsByKey.set(orderDayKey, dayFinancials);
       }
 
-      const netPlatformProfit = grossRevenue - totalCost - totalAgentProfits - totalParentProfits;
-      const profitMarginPct = grossRevenue > 0 ? (netPlatformProfit / grossRevenue) * 100 : 0;
-
-      const dailyTrend = Object.values(dailyMap);
-      const carrierDistribution = Object.entries(carrierMap).map(([name, val]) => ({
-        name,
-        value: val.gmv,
-        orders: val.count,
-        color: CARRIER_COLORS[name] || "#94a3b8",
-      }));
+      const platformShare = grossRevenue - totalAgentProfits - totalParentProfits;
 
       return {
         grossRevenue,
-        totalCost,
         totalAgentProfits,
         totalParentProfits,
-        netPlatformProfit,
-        profitMarginPct,
-        orderCount: paidOrders.length,
-        dailyTrend,
-        carrierDistribution,
+        platformShare,
+        platformSharePercent: grossRevenue > 0 ? (platformShare / grossRevenue) * 100 : 0,
+        orderCount: fulfilledOrders.length,
+        dailyTrend: Array.from(dailyFinancialsByKey.values()).sort((firstDay, secondDay) => firstDay.dayKey.localeCompare(secondDay.dayKey)),
+        carrierBreakdown: Array.from(salesByCarrier.values()).sort((firstCarrier, secondCarrier) => secondCarrier.revenue - firstCarrier.revenue),
       };
     },
   });
 
-  const exportFinancialCSV = () => {
-    if (!data) return;
-    const rows = [
+  const exportFinancialStatement = () => {
+    if (!financials) return;
+    const statementRows = [
       ["Metric", "Value (GHS)"],
-      ["Gross Revenue", data.grossRevenue.toFixed(2)],
-      ["Wholesale Provider COGS", data.totalCost.toFixed(2)],
-      ["Agent Direct Commissions", data.totalAgentProfits.toFixed(2)],
-      ["Sub-Agent Override Commissions", data.totalParentProfits.toFixed(2)],
-      ["Net Platform Profit", data.netPlatformProfit.toFixed(2)],
-      ["Net Margin Percentage", `${data.profitMarginPct.toFixed(1)}%`],
-      ["Paid Order Volume", String(data.orderCount)],
+      ["Gross sales", financials.grossRevenue.toFixed(2)],
+      ["Agent direct commissions", financials.totalAgentProfits.toFixed(2)],
+      ["Sub-agent override commissions", financials.totalParentProfits.toFixed(2)],
+      ["Platform share before provider cost", financials.platformShare.toFixed(2)],
+      ["Platform share %", `${financials.platformSharePercent.toFixed(1)}%`],
+      ["Fulfilled orders", String(financials.orderCount)],
     ];
-
-    const csvContent = "data:text/csv;charset=utf-8," + rows.map((e) => e.join(",")).join("\n");
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
-    link.setAttribute("download", `onegig-financial-statement-${timeframe}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    const csvContent = "data:text/csv;charset=utf-8," + statementRows.map((statementRow) => statementRow.join(",")).join("\n");
+    const downloadLink = document.createElement("a");
+    downloadLink.setAttribute("href", encodeURI(csvContent));
+    downloadLink.setAttribute("download", `onegig-financial-statement-${timeframe}.csv`);
+    document.body.appendChild(downloadLink);
+    downloadLink.click();
+    document.body.removeChild(downloadLink);
   };
 
+  const formatTrendValue = (trendValue: number) => (trendMeasure === "orders" ? `${trendValue} orders` : formatGHS(trendValue));
+  const largestCarrierRevenue = Math.max(...(financials?.carrierBreakdown ?? []).map((carrierSales) => carrierSales.revenue), 1);
+
   return (
-    <div className="space-y-6 animate-in fade-in duration-300">
-      
-      {/* Header with Timeframe Toggles & CSV Export */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 rounded-2xl border border-border/40 bg-card p-6 shadow-soft">
-        <div>
-          <div className="flex items-center gap-2">
-            <BarChart3 className="h-5 w-5 text-primary" />
-            <h2 className="text-xl font-bold tracking-tight text-foreground">Profit & Financial Analytics</h2>
-          </div>
-          <p className="text-xs text-muted-foreground mt-1">
-            Real-time reconciliation of Gross Revenue, Provider COGS, Agent Commissions, and Net Platform Profit.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div className="flex rounded-xl border border-border bg-secondary/40 p-1">
-            {(["7d", "30d", "all"] as const).map((t) => (
-              <button
-                key={t}
-                type="button"
-                onClick={() => setTimeframe(t)}
-                className={cn(
-                  "rounded-lg px-3 py-1.5 text-xs font-bold uppercase tracking-wider transition-all",
-                  timeframe === t
-                    ? "bg-background text-foreground shadow-sm"
-                    : "text-muted-foreground hover:text-foreground"
-                )}
-              >
-                {t === "7d" ? "Last 7 Days" : t === "30d" ? "Last 30 Days" : "All Time"}
-              </button>
-            ))}
-          </div>
-
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={exportFinancialCSV}
-            className="rounded-xl h-9 gap-2 border-border/60 text-xs font-bold"
-          >
-            <Download className="h-3.5 w-3.5" />
-            Export Statement
+    <div className="space-y-4 md:space-y-5">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <AdminSegmentedControl
+          ariaLabel="Timeframe"
+          value={timeframe}
+          onChange={setTimeframe}
+          options={[
+            { value: "7d", label: "7 days" },
+            { value: "30d", label: "30 days" },
+            { value: "all", label: "All time" },
+          ]}
+        />
+        <div className="flex gap-2">
+          <Button size="sm" variant="outline" onClick={exportFinancialStatement} disabled={!financials} className="h-9 rounded-lg text-xs font-medium">
+            <Download className="mr-1.5 h-3.5 w-3.5" /> Export CSV
           </Button>
-
-          <Button
-            size="icon"
-            variant="ghost"
-            onClick={() => refetch()}
-            className="rounded-xl h-9 w-9"
-          >
-            <RefreshCw className={cn("h-4 w-4", isLoading && "animate-spin")} />
+          <Button size="sm" variant="outline" onClick={() => refetch()} aria-label="Refresh" className="h-9 w-9 rounded-lg p-0">
+            <RefreshCw className={cn("h-3.5 w-3.5", isFetching && "animate-spin")} />
           </Button>
         </div>
       </div>
 
-      {/* Financial KPI Grid */}
-      <div className="grid grid-cols-2 gap-4 sm:grid-cols-4 lg:grid-cols-4">
-        {/* Gross Revenue */}
-        <div className="relative overflow-hidden rounded-2xl border border-border bg-card p-5 shadow-soft">
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Gross Revenue (GMV)</span>
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary/10 text-primary border border-primary/20">
-              <DollarSign className="h-4 w-4" />
-            </div>
+      {isLoading || !financials ? (
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
+            {Array.from({ length: 4 }).map((_, placeholderIndex) => <AdminSkeleton key={placeholderIndex} className="h-[106px] rounded-xl" />)}
           </div>
-          <p className="mt-3 text-2xl font-bold tracking-tight text-foreground tabular-nums">
-            {formatGHS(data?.grossRevenue ?? 0)}
-          </p>
-          <p className="mt-1 text-[11px] font-semibold text-muted-foreground">
-            {data?.orderCount ?? 0} fulfilled orders
-          </p>
+          <AdminSkeleton className="h-[380px] rounded-xl" />
         </div>
+      ) : (
+        <>
+          <AdminStatGrid>
+            <AdminStatTile label="Gross sales" value={formatGHS(financials.grossRevenue)} icon={DollarSign} tone="primary" hint={`${financials.orderCount.toLocaleString()} fulfilled orders`} />
+            <AdminStatTile
+              label="Agent commissions"
+              value={formatGHS(financials.totalAgentProfits + financials.totalParentProfits)}
+              icon={Users}
+              tone="info"
+              hint={`${formatGHS(financials.totalParentProfits)} of it sub-agent overrides`}
+            />
+            <AdminStatTile
+              label="Platform share"
+              value={formatGHS(financials.platformShare)}
+              icon={TrendingUp}
+              tone="success"
+              hint="Sales minus agent commissions"
+            />
+            <AdminStatTile
+              label="Share of sales"
+              value={`${financials.platformSharePercent.toFixed(1)}%`}
+              icon={Percent}
+              hint={
+                <span className="inline-flex items-center gap-1" title="Orders don't record what DataHub or SwiftData charged, so this is before provider cost.">
+                  Before provider cost <HelpCircle className="h-3 w-3" />
+                </span>
+              }
+            />
+          </AdminStatGrid>
 
-        {/* Wholesale Provider Cost (COGS) */}
-        <div className="relative overflow-hidden rounded-2xl border border-border bg-card p-5 shadow-soft">
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Provider Cost (COGS)</span>
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-500/10 text-amber-500 border border-amber-500/20">
-              <ShoppingCart className="h-4 w-4" />
-            </div>
-          </div>
-          <p className="mt-3 text-2xl font-bold tracking-tight text-amber-500 tabular-nums">
-            {formatGHS(data?.totalCost ?? 0)}
-          </p>
-          <p className="mt-1 text-[11px] font-semibold text-muted-foreground">
-            DataHub & SwiftData base fulfillment
-          </p>
-        </div>
-
-        {/* Agent Commissions Paid */}
-        <div className="relative overflow-hidden rounded-2xl border border-border bg-card p-5 shadow-soft">
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Agent Payouts & Overrides</span>
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">
-              <Users className="h-4 w-4" />
-            </div>
-          </div>
-          <p className="mt-3 text-2xl font-bold tracking-tight text-indigo-400 tabular-nums">
-            {formatGHS((data?.totalAgentProfits ?? 0) + (data?.totalParentProfits ?? 0))}
-          </p>
-          <p className="mt-1 text-[11px] font-semibold text-muted-foreground">
-            Direct & recruiter commissions
-          </p>
-        </div>
-
-        {/* Net Platform Take-Home Profit */}
-        <div className="relative overflow-hidden rounded-2xl border border-emerald-500/30 bg-emerald-500/5 p-5 shadow-soft">
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] font-bold uppercase tracking-widest text-emerald-500">Net Platform Profit</span>
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
-              <TrendingUp className="h-4 w-4" />
-            </div>
-          </div>
-          <p className="mt-3 text-2xl font-bold tracking-tight text-emerald-400 tabular-nums">
-            {formatGHS(data?.netPlatformProfit ?? 0)}
-          </p>
-          <div className="mt-1 flex items-center gap-1.5 text-[11px] font-bold text-emerald-500">
-            <Percent className="h-3 w-3" />
-            <span>{data?.profitMarginPct?.toFixed(1) ?? "0.0"}% Net Margin</span>
-          </div>
-        </div>
-      </div>
-
-      {/* Charts Section: Daily Trend & Carrier Distribution */}
-      <div className="grid gap-6 lg:grid-cols-3">
-        {/* Trend Area / Bar Chart */}
-        <div className="overflow-hidden rounded-2xl border border-border/40 bg-card p-6 shadow-soft lg:col-span-2 space-y-4">
-          <div className="flex items-center justify-between border-b border-border/40 pb-3">
-            <div>
-              <h3 className="font-bold text-base text-foreground">Revenue vs Net Profit Trajectory</h3>
-              <p className="text-xs text-muted-foreground">Daily trend tracking gross income and retained company profit</p>
-            </div>
-            <div className="flex items-center gap-3 text-xs">
-              <span className="flex items-center gap-1.5 text-primary">
-                <span className="h-2 w-2 rounded-full bg-primary" /> Gross Revenue
-              </span>
-              <span className="flex items-center gap-1.5 text-emerald-400">
-                <span className="h-2 w-2 rounded-full bg-emerald-400" /> Net Profit
-              </span>
-            </div>
-          </div>
-
-          <div className="h-72 w-full pt-2">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={data?.dailyTrend ?? []}>
-                <CartesianGrid strokeDasharray="3 3" opacity={0.15} />
-                <XAxis dataKey="date" fontSize={11} stroke="#888888" tickLine={false} />
-                <YAxis fontSize={11} stroke="#888888" tickLine={false} tickFormatter={(v) => `₵${v}`} />
-                <RechartsTooltip
-                  formatter={(val: any) => formatGHS(Number(val))}
-                  contentStyle={{ backgroundColor: "#18181b", borderColor: "#27272a", borderRadius: "12px", fontSize: "12px" }}
+          <div className="grid gap-4 md:gap-5 lg:grid-cols-3">
+            <AdminPanel
+              title={TREND_MEASURE_LABELS[trendMeasure]}
+              description={`Per day, ${TIMEFRAME_LABELS[timeframe]}`}
+              className="lg:col-span-2"
+              actions={
+                <AdminSegmentedControl
+                  ariaLabel="Chart measure"
+                  value={trendMeasure}
+                  onChange={setTrendMeasure}
+                  options={[
+                    { value: "revenue", label: "Sales" },
+                    { value: "platformShare", label: "Platform share" },
+                    { value: "orders", label: "Orders" },
+                  ]}
                 />
-                <Bar dataKey="revenue" fill="#3b82f6" radius={[4, 4, 0, 0]} name="Gross Revenue" />
-                <Bar dataKey="profit" fill="#10b981" radius={[4, 4, 0, 0]} name="Net Profit" />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
-
-        {/* Carrier Market Share Doughnut */}
-        <div className="overflow-hidden rounded-2xl border border-border/40 bg-card p-6 shadow-soft space-y-4">
-          <div className="border-b border-border/40 pb-3">
-            <h3 className="font-bold text-base text-foreground">Carrier GMV Breakdown</h3>
-            <p className="text-xs text-muted-foreground">Sales volume distribution by ISP network</p>
-          </div>
-
-          <div className="h-52 w-full flex items-center justify-center">
-            <ResponsiveContainer width="100%" height="100%">
-              <PieChart>
-                <Pie
-                  data={data?.carrierDistribution ?? []}
-                  dataKey="value"
-                  nameKey="name"
-                  cx="50%"
-                  cy="50%"
-                  innerRadius={55}
-                  outerRadius={75}
-                  paddingAngle={4}
-                >
-                  {(data?.carrierDistribution ?? []).map((entry, idx) => (
-                    <Cell key={`cell-${idx}`} fill={entry.color} />
-                  ))}
-                </Pie>
-                <RechartsTooltip
-                  formatter={(val: any) => formatGHS(Number(val))}
-                  contentStyle={{ backgroundColor: "#18181b", borderColor: "#27272a", borderRadius: "12px", fontSize: "12px" }}
-                />
-              </PieChart>
-            </ResponsiveContainer>
-          </div>
-
-          <div className="space-y-2 pt-2 border-t border-border/40">
-            {(data?.carrierDistribution ?? []).map((c) => (
-              <div key={c.name} className="flex items-center justify-between text-xs">
-                <div className="flex items-center gap-2">
-                  <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: c.color }} />
-                  <span className="font-semibold text-foreground">{c.name}</span>
-                  <span className="text-[10px] text-muted-foreground">({c.orders} orders)</span>
+              }
+            >
+              {financials.dailyTrend.length === 0 ? (
+                <AdminEmptyState icon={TrendingUp} title="No fulfilled orders in this period" />
+              ) : (
+                <div className="h-80 px-2 pb-4">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <AreaChart data={financials.dailyTrend} margin={{ top: 8, right: 16, left: 0, bottom: 0 }}>
+                      <defs>
+                        <linearGradient id="analyticsTrendFill" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="0%" stopColor="hsl(var(--primary))" stopOpacity={0.2} />
+                          <stop offset="100%" stopColor="hsl(var(--primary))" stopOpacity={0} />
+                        </linearGradient>
+                      </defs>
+                      <CartesianGrid vertical={false} stroke="hsl(var(--border))" strokeOpacity={0.6} />
+                      <XAxis
+                        dataKey="dayLabel"
+                        axisLine={false}
+                        tickLine={false}
+                        tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }}
+                        interval="preserveStartEnd"
+                        minTickGap={28}
+                        dy={8}
+                      />
+                      <YAxis
+                        axisLine={false}
+                        tickLine={false}
+                        width={60}
+                        allowDecimals={trendMeasure !== "orders"}
+                        tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }}
+                        tickFormatter={(tickValue: number) => (trendMeasure === "orders" ? String(tickValue) : `₵${tickValue.toLocaleString()}`)}
+                      />
+                      <Tooltip
+                        cursor={{ stroke: "hsl(var(--muted-foreground))", strokeDasharray: "3 3" }}
+                        contentStyle={{
+                          borderRadius: 10,
+                          border: "1px solid hsl(var(--border))",
+                          backgroundColor: "hsl(var(--card))",
+                          color: "hsl(var(--foreground))",
+                          fontSize: 12,
+                          padding: "8px 12px",
+                        }}
+                        labelStyle={{ color: "hsl(var(--muted-foreground))", marginBottom: 2 }}
+                        itemStyle={{ color: "hsl(var(--foreground))", fontWeight: 600 }}
+                        formatter={(trendValue: number) => [formatTrendValue(trendValue), TREND_MEASURE_LABELS[trendMeasure]]}
+                      />
+                      <Area
+                        type="monotone"
+                        dataKey={trendMeasure}
+                        stroke="hsl(var(--primary))"
+                        strokeWidth={2}
+                        fill="url(#analyticsTrendFill)"
+                        activeDot={{ r: 5, strokeWidth: 2, stroke: "hsl(var(--card))", fill: "hsl(var(--primary))" }}
+                      />
+                    </AreaChart>
+                  </ResponsiveContainer>
                 </div>
-                <span className="font-bold text-foreground tabular-nums">{formatGHS(c.value)}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
+              )}
+            </AdminPanel>
 
+            <AdminPanel title="Sales by carrier" description={`Gross sales, ${TIMEFRAME_LABELS[timeframe]}`}>
+              {financials.carrierBreakdown.length === 0 ? (
+                <AdminEmptyState title="No sales yet" />
+              ) : (
+                <ul className="space-y-4 px-5 pb-5 pt-1">
+                  {financials.carrierBreakdown.map((carrierSales) => (
+                    <li key={carrierSales.carrierName}>
+                      <div className="mb-1.5 flex items-baseline justify-between gap-2 text-sm">
+                        <span className="font-medium text-foreground">{carrierSales.carrierName}</span>
+                        <span className="tabular-nums text-muted-foreground">
+                          <span className="font-semibold text-foreground">{formatGHS(carrierSales.revenue)}</span>
+                          {" · "}
+                          {carrierSales.orderCount.toLocaleString()} orders
+                        </span>
+                      </div>
+                      <div className="h-2 overflow-hidden rounded-full bg-secondary">
+                        <div
+                          className="h-full rounded-full bg-primary"
+                          style={{ width: `${Math.max((carrierSales.revenue / largestCarrierRevenue) * 100, 2)}%` }}
+                        />
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </AdminPanel>
+          </div>
+        </>
+      )}
     </div>
   );
 }

@@ -1,18 +1,23 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { 
-  Bell, CheckCircle2, Copy, FileText, Loader2, Megaphone, 
-  MessageSquare, Radio, Send, Smartphone, Sparkles, Users, Zap 
-} from "lucide-react";
+import { Bell, Check, FileText, Loader2, Send, Smartphone } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
-import { timeAgo } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { AdminFieldLabel, AdminPanel } from "@/components/admin/ui/AdminUi";
 
-const TEMPLATES = [
+type BroadcastAudience = "all" | "agents" | "recent_buyers";
+
+interface BroadcastTemplate {
+  title: string;
+  text: string;
+}
+
+const BROADCAST_TEMPLATES: BroadcastTemplate[] = [
   {
     title: "MTN ISP Maintenance",
     text: "Dear OneGig Customer, MTN is currently undergoing ISP network maintenance. Data deliveries to MTN lines may experience slight delays. Thank you for your patience.",
@@ -31,65 +36,92 @@ const TEMPLATES = [
   },
 ];
 
+const SMS_SEGMENT_LENGTH = 160;
+
+function SelectableCard({
+  isSelected,
+  onSelect,
+  title,
+  subtitle,
+  icon: CardIcon,
+}: {
+  isSelected: boolean;
+  onSelect: () => void;
+  title: string;
+  subtitle: string;
+  icon?: LucideIcon;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onSelect}
+      aria-pressed={isSelected}
+      className={cn(
+        "relative flex items-start gap-3 rounded-lg border p-3 text-left transition-colors",
+        isSelected ? "border-primary bg-primary/5 ring-1 ring-primary" : "border-border bg-background hover:border-foreground/20",
+      )}
+    >
+      {CardIcon && <CardIcon className={cn("mt-0.5 h-4 w-4 shrink-0", isSelected ? "text-primary" : "text-muted-foreground")} />}
+      <span className="min-w-0 flex-1">
+        <span className="block text-sm font-medium text-foreground">{title}</span>
+        <span className="mt-0.5 block text-xs text-muted-foreground">{subtitle}</span>
+      </span>
+      {isSelected && <Check className="h-4 w-4 shrink-0 text-primary" />}
+    </button>
+  );
+}
+
 export function AdminBroadcastTab() {
   const { toast } = useToast();
-  const [targetAudience, setTargetAudience] = useState<"all" | "agents" | "recent_buyers">("all");
-  const [channels, setChannels] = useState<{ sms: boolean; push: boolean }>({ sms: true, push: true });
-  const [title, setTitle] = useState("");
-  const [message, setMessage] = useState("");
+  const [targetAudience, setTargetAudience] = useState<BroadcastAudience>("all");
+  const [enabledChannels, setEnabledChannels] = useState<{ sms: boolean; push: boolean }>({ sms: true, push: true });
+  const [announcementTitle, setAnnouncementTitle] = useState("");
+  const [announcementMessage, setAnnouncementMessage] = useState("");
   const [isSending, setIsSending] = useState(false);
 
-  // Query audience counts
-  const { data: counts } = useQuery({
+  const { data: audienceCounts } = useQuery({
     queryKey: ["admin-broadcast-counts"],
     queryFn: async () => {
-      const [allUsersRes, agentsRes] = await Promise.all([
+      const [allUsersResponse, agentsResponse] = await Promise.all([
         supabase.from("profiles").select("id", { count: "exact", head: true }),
         supabase.from("user_roles").select("id", { count: "exact", head: true }).eq("role", "agent"),
       ]);
-
       return {
-        allUsers: allUsersRes.count ?? 0,
-        agents: agentsRes.count ?? 0,
+        allUsers: allUsersResponse.count ?? 0,
+        agents: agentsResponse.count ?? 0,
       };
     },
   });
 
-  const getRecipientEstimate = () => {
-    if (targetAudience === "agents") return counts?.agents ?? 0;
-    return counts?.allUsers ?? 0;
+  const estimatedRecipientCount = targetAudience === "agents" ? audienceCounts?.agents ?? 0 : audienceCounts?.allUsers ?? 0;
+
+  const applyTemplate = (broadcastTemplate: BroadcastTemplate) => {
+    setAnnouncementTitle(broadcastTemplate.title);
+    setAnnouncementMessage(broadcastTemplate.text);
+    toast({ title: "Template Applied", description: broadcastTemplate.title });
   };
 
-  const handleApplyTemplate = (tmpl: typeof TEMPLATES[0]) => {
-    setTitle(tmpl.title);
-    setMessage(tmpl.text);
-    toast({ title: "Template Applied", description: tmpl.title });
-  };
-
-  const handleSendBroadcast = async () => {
-    if (!message.trim()) {
+  const sendBroadcast = async () => {
+    if (!announcementMessage.trim()) {
       toast({ title: "Message Required", description: "Please enter a message to broadcast.", variant: "destructive" });
       return;
     }
-
-    if (!channels.sms && !channels.push) {
+    if (!enabledChannels.sms && !enabledChannels.push) {
       toast({ title: "Select Channel", description: "Please enable at least SMS or Web Push.", variant: "destructive" });
       return;
     }
 
-    const estimated = getRecipientEstimate();
-    const confirmed = confirm(
-      `Broadcast Announcement:\n\nTarget: ${targetAudience.toUpperCase()}\nEstimated Recipients: ~${estimated}\nChannels: ${channels.sms ? "SMS " : ""}${channels.push ? "Web Push" : ""}\n\nProceed?`
+    const isConfirmed = confirm(
+      `Broadcast Announcement:\n\nTarget: ${targetAudience.toUpperCase()}\nEstimated Recipients: ~${estimatedRecipientCount}\nChannels: ${enabledChannels.sms ? "SMS " : ""}${enabledChannels.push ? "Web Push" : ""}\n\nProceed?`,
     );
-    if (!confirmed) return;
+    if (!isConfirmed) return;
 
     setIsSending(true);
     try {
-      // 1. If Web Push or In-app notifications enabled, insert into app_notifications
-      if (channels.push) {
+      if (enabledChannels.push) {
         await supabase.from("app_notifications").insert({
-          title: title || "OneGig Official Notice",
-          message,
+          title: announcementTitle || "OneGig Official Notice",
+          message: announcementMessage,
           type: "system",
           sound_name: "paystack",
           is_global: targetAudience === "all",
@@ -98,201 +130,127 @@ export function AdminBroadcastTab() {
 
       toast({
         title: "Broadcast Dispatched! 🚀",
-        description: `Notification queued for ${estimated} recipients across selected channels.`,
+        description: `Notification queued for ${estimatedRecipientCount} recipients across selected channels.`,
       });
-
-      setMessage("");
-      setTitle("");
-    } catch (err: any) {
-      toast({ title: "Broadcast Failed", description: err.message, variant: "destructive" });
+      setAnnouncementMessage("");
+      setAnnouncementTitle("");
+    } catch (sendError: any) {
+      toast({ title: "Broadcast Failed", description: sendError.message, variant: "destructive" });
     } finally {
       setIsSending(false);
     }
   };
 
-  const charCount = message.length;
-  const smsUnits = Math.max(1, Math.ceil(charCount / 160));
+  const messageCharacterCount = announcementMessage.length;
+  const smsSegmentCount = Math.max(1, Math.ceil(messageCharacterCount / SMS_SEGMENT_LENGTH));
 
   return (
-    <div className="space-y-6 animate-in fade-in duration-300">
-      
-      {/* Header */}
-      <div className="rounded-2xl border border-border/40 bg-card p-6 shadow-soft">
-        <div className="flex items-center gap-2">
-          <Megaphone className="h-5 w-5 text-primary" />
-          <h2 className="text-xl font-bold tracking-tight text-foreground">Broadcast & Communication Studio</h2>
-        </div>
-        <p className="text-xs text-muted-foreground mt-1">
-          Compose high-priority announcements and broadcast via SMS and Web Push notifications to customers and agents.
-        </p>
-      </div>
-
-      <div className="grid gap-6 lg:grid-cols-3">
-        {/* Main Composer Form */}
-        <div className="space-y-5 lg:col-span-2">
-          <div className="rounded-2xl border border-border/40 bg-card p-6 shadow-soft space-y-5">
-            
-            {/* Audience Targeting */}
-            <div className="space-y-2">
-              <label className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
-                Target Audience
-              </label>
-              <div className="grid gap-3 sm:grid-cols-3">
-                {[
-                  { key: "all", label: "All Customers & Users", count: counts?.allUsers ?? 0 },
-                  { key: "agents", label: "Active Agents Only", count: counts?.agents ?? 0 },
-                  { key: "recent_buyers", label: "Buyers (Past 24h)", count: "Active" },
-                ].map((aud) => (
-                  <button
-                    key={aud.key}
-                    type="button"
-                    onClick={() => setTargetAudience(aud.key as any)}
-                    className={cn(
-                      "flex flex-col items-start rounded-xl border p-3 text-left transition-all",
-                      targetAudience === aud.key
-                        ? "border-primary/50 bg-primary/10 shadow-sm"
-                        : "border-border/60 bg-background hover:border-border"
-                    )}
-                  >
-                    <span className="text-xs font-bold text-foreground">{aud.label}</span>
-                    <span className="text-[10px] text-muted-foreground font-mono mt-0.5">
-                      ~{aud.count} recipients
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Channels Selector */}
-            <div className="space-y-2">
-              <label className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
-                Delivery Channels
-              </label>
-              <div className="flex flex-wrap items-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => setChannels(c => ({ ...c, sms: !c.sms }))}
-                  className={cn(
-                    "flex items-center gap-2 rounded-xl border px-4 py-2.5 text-xs font-bold transition-all",
-                    channels.sms
-                      ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-400"
-                      : "border-border/60 bg-background text-muted-foreground"
-                  )}
-                >
-                  <Smartphone className="h-4 w-4" />
-                  SMS Broadcast {channels.sms && "✓"}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setChannels(c => ({ ...c, push: !c.push }))}
-                  className={cn(
-                    "flex items-center gap-2 rounded-xl border px-4 py-2.5 text-xs font-bold transition-all",
-                    channels.push
-                      ? "border-indigo-500/40 bg-indigo-500/10 text-indigo-400"
-                      : "border-border/60 bg-background text-muted-foreground"
-                  )}
-                >
-                  <Bell className="h-4 w-4" />
-                  In-App & Web Push {channels.push && "✓"}
-                </button>
-              </div>
-            </div>
-
-            {/* Subject / Title */}
-            <div className="space-y-1.5">
-              <label className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
-                Announcement Title
-              </label>
-              <Input
-                type="text"
-                placeholder="e.g. MTN Network Notice / Weekend Promo"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                className="h-11 rounded-xl bg-background text-xs font-bold"
+    <div className="grid gap-4 md:gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
+      <AdminPanel divided title="Compose announcement" description="Send to customers and agents by SMS and in-app push.">
+        <div className="space-y-5 p-5">
+          <fieldset>
+            <legend className="mb-2 text-xs font-medium text-muted-foreground">Audience</legend>
+            <div className="grid gap-2 sm:grid-cols-3">
+              <SelectableCard
+                isSelected={targetAudience === "all"}
+                onSelect={() => setTargetAudience("all")}
+                title="Everyone"
+                subtitle={`~${(audienceCounts?.allUsers ?? 0).toLocaleString()} accounts`}
+              />
+              <SelectableCard
+                isSelected={targetAudience === "agents"}
+                onSelect={() => setTargetAudience("agents")}
+                title="Agents only"
+                subtitle={`~${(audienceCounts?.agents ?? 0).toLocaleString()} agents`}
+              />
+              <SelectableCard
+                isSelected={targetAudience === "recent_buyers"}
+                onSelect={() => setTargetAudience("recent_buyers")}
+                title="Recent buyers"
+                subtitle="Bought in the last 24h"
               />
             </div>
+          </fieldset>
 
-            {/* Message Body */}
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between">
-                <label className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
-                  Message Content
-                </label>
-                <span className="text-[10px] font-mono text-muted-foreground">
-                  {charCount} chars · {smsUnits} SMS {smsUnits > 1 ? "units" : "unit"}
-                </span>
-              </div>
-              <Textarea
-                rows={5}
-                placeholder="Type your official announcement here..."
-                value={message}
-                onChange={(e) => setMessage(e.target.value)}
-                className="rounded-xl bg-background text-xs font-medium resize-none leading-relaxed"
+          <fieldset>
+            <legend className="mb-2 text-xs font-medium text-muted-foreground">Channels</legend>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <SelectableCard
+                icon={Smartphone}
+                isSelected={enabledChannels.sms}
+                onSelect={() => setEnabledChannels((currentChannels) => ({ ...currentChannels, sms: !currentChannels.sms }))}
+                title="SMS"
+                subtitle={`${smsSegmentCount} segment${smsSegmentCount > 1 ? "s" : ""} per recipient`}
+              />
+              <SelectableCard
+                icon={Bell}
+                isSelected={enabledChannels.push}
+                onSelect={() => setEnabledChannels((currentChannels) => ({ ...currentChannels, push: !currentChannels.push }))}
+                title="In-app & web push"
+                subtitle="Shows in the notification bell"
               />
             </div>
+          </fieldset>
 
-            {/* Dispatch Action */}
-            <div className="flex items-center justify-between pt-2 border-t border-border/40">
-              <span className="text-xs font-semibold text-muted-foreground">
-                Targeting <strong>{getRecipientEstimate()}</strong> recipients
+          <div>
+            <AdminFieldLabel htmlFor="broadcast-title">Title</AdminFieldLabel>
+            <Input
+              id="broadcast-title"
+              placeholder="e.g. MTN network notice"
+              value={announcementTitle}
+              onChange={(changeEvent) => setAnnouncementTitle(changeEvent.target.value)}
+              className="h-9 rounded-lg"
+            />
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between">
+              <AdminFieldLabel htmlFor="broadcast-message">Message</AdminFieldLabel>
+              <span className="mb-1.5 text-xs tabular-nums text-muted-foreground">
+                {messageCharacterCount} chars · {smsSegmentCount} SMS
               </span>
+            </div>
+            <Textarea
+              id="broadcast-message"
+              rows={6}
+              placeholder="Type the announcement…"
+              value={announcementMessage}
+              onChange={(changeEvent) => setAnnouncementMessage(changeEvent.target.value)}
+              className="resize-none rounded-lg text-sm leading-relaxed"
+            />
+          </div>
+        </div>
 
-              <Button
-                onClick={handleSendBroadcast}
-                disabled={isSending || !message.trim()}
-                className="h-11 rounded-xl bg-primary px-6 font-bold shadow-soft transition-all hover:scale-105 active:scale-95 gap-2 text-xs"
+        <div className="flex flex-col gap-3 border-t border-border bg-secondary/30 px-5 py-3 sm:flex-row sm:items-center sm:justify-between">
+          <span className="text-xs text-muted-foreground">
+            Reaches about <span className="font-semibold text-foreground">{estimatedRecipientCount.toLocaleString()}</span> recipients
+          </span>
+          <Button onClick={sendBroadcast} disabled={isSending || !announcementMessage.trim()} className="h-9 rounded-lg text-xs font-semibold">
+            {isSending ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Send className="mr-1.5 h-4 w-4" />}
+            {isSending ? "Sending…" : "Send broadcast"}
+          </Button>
+        </div>
+      </AdminPanel>
+
+      <AdminPanel divided icon={FileText} title="Templates" description="Fill the composer with a ready message." className="lg:self-start">
+        <ul className="divide-y divide-border">
+          {BROADCAST_TEMPLATES.map((broadcastTemplate) => (
+            <li key={broadcastTemplate.title}>
+              <button
+                type="button"
+                onClick={() => applyTemplate(broadcastTemplate)}
+                className="group block w-full px-5 py-3.5 text-left transition-colors hover:bg-accent/40"
               >
-                {isSending ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Send className="h-4 w-4" />
-                )}
-                {isSending ? "Broadcasting..." : "Dispatch Broadcast Now"}
-              </Button>
-            </div>
-
-          </div>
-        </div>
-
-        {/* Ready-to-Use Operational Templates */}
-        <div className="space-y-4">
-          <div className="rounded-2xl border border-border/40 bg-card p-6 shadow-soft space-y-4">
-            <div className="flex items-center gap-2 border-b border-border/40 pb-3">
-              <Sparkles className="h-4 w-4 text-amber-500" />
-              <h3 className="font-bold text-sm text-foreground">Operational Templates</h3>
-            </div>
-            <p className="text-xs text-muted-foreground">
-              Click any template to pre-fill the broadcast composer instantly:
-            </p>
-
-            <div className="space-y-2.5">
-              {TEMPLATES.map((tmpl) => (
-                <div
-                  key={tmpl.title}
-                  className="rounded-xl border border-border/60 bg-background/80 p-3.5 transition-all hover:border-primary/40 space-y-1.5"
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-xs text-foreground">{tmpl.title}</span>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => handleApplyTemplate(tmpl)}
-                      className="h-7 px-2.5 text-[10px] font-bold text-primary hover:bg-primary/10"
-                    >
-                      Use
-                    </Button>
-                  </div>
-                  <p className="text-[11px] text-muted-foreground line-clamp-2 leading-relaxed">
-                    {tmpl.text}
-                  </p>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      </div>
-
+                <span className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-medium text-foreground">{broadcastTemplate.title}</span>
+                  <span className="text-xs font-medium text-primary opacity-0 transition-opacity group-hover:opacity-100">Use</span>
+                </span>
+                <span className="mt-1 line-clamp-2 block text-xs leading-relaxed text-muted-foreground">{broadcastTemplate.text}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </AdminPanel>
     </div>
   );
 }

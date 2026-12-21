@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 
 function LoadingCard({ text }: { text: string }) {
   return (
-    <div className="flex items-center gap-3 rounded-2xl border border-border/40 bg-card/50 p-8 text-sm text-muted-foreground">
+    <div className="flex items-center gap-3 rounded-xl border border-border bg-card p-8 text-sm text-muted-foreground">
       <Loader2 className="h-4 w-4 animate-spin text-primary" />
       {text}
     </div>
@@ -493,14 +493,14 @@ export function AdminIntegrationsTab() {
   const isSwiftActive = config.active_data === "swft" || config.active_data === "swiftdata" || config.active === "swft" || config.active === "swiftdata";
 
   return (
-    <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
+    <div className="space-y-4 md:space-y-5">
       {/* 1-Click Primary Provider Switchboard */}
-      <div className="overflow-hidden rounded-[2rem] border border-border/40 bg-card shadow-soft p-6 space-y-5">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-border/40 pb-4">
+      <div className="overflow-hidden rounded-xl border border-border bg-card p-5 space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-border pb-4">
           <div>
             <div className="flex items-center gap-2">
               <Zap className="h-5 w-5 text-amber-500 fill-amber-500" />
-              <h2 className="text-xl font-bold tracking-tight text-foreground">Primary Provider Switchboard</h2>
+              <h2 className="text-base font-semibold tracking-tight text-foreground">Primary Provider Switchboard</h2>
             </div>
             <p className="text-xs text-muted-foreground mt-1">
               Select which API gateway actively handles all incoming data orders. Switches take effect instantly with zero downtime.
@@ -511,7 +511,7 @@ export function AdminIntegrationsTab() {
             variant="outline"
             onClick={fetchLiveBalances}
             disabled={isRefreshingLive}
-            className="rounded-xl h-9 gap-2 border-border/60 text-xs font-bold"
+            className="rounded-xl h-9 gap-2 border-border text-xs font-bold"
           >
             <RefreshCw className={cn("h-3.5 w-3.5", isRefreshingLive && "animate-spin")} />
             Refresh Balances
@@ -528,24 +528,24 @@ export function AdminIntegrationsTab() {
             return (
               <div
                 className={cn(
-                  "relative rounded-2xl border p-5 transition-all duration-300 flex flex-col justify-between gap-4",
+                  "relative rounded-xl border p-5 transition-all duration-300 flex flex-col justify-between gap-4",
                   isDhActive
-                    ? "border-emerald-500/50 bg-emerald-500/5 ring-1 ring-emerald-500/20 shadow-soft"
-                    : "border-border/40 bg-background/50 hover:border-border"
+                    ? "border-emerald-500/50 bg-emerald-500/5 ring-1 ring-emerald-500/20"
+                    : "border-border bg-background/50 hover:border-border"
                 )}
               >
                 <div>
                   <div className="flex items-start justify-between">
                     <div>
                       <div className="flex items-center gap-2">
-                        <h3 className="font-bold text-base text-foreground">DataHub GH</h3>
+                        <h3 className="font-semibold text-sm text-foreground">DataHub GH</h3>
                         {isDhActive ? (
                           <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-bold text-emerald-400 border border-emerald-500/30">
                             <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
                             Primary Active
                           </span>
                         ) : (
-                          <span className="inline-flex items-center rounded-full bg-secondary/80 px-2 py-0.5 text-[10px] font-bold text-muted-foreground border border-border/40">
+                          <span className="inline-flex items-center rounded-full bg-secondary/80 px-2 py-0.5 text-[10px] font-bold text-muted-foreground border border-border">
                             Standby Backup
                           </span>
                         )}
@@ -601,24 +601,24 @@ export function AdminIntegrationsTab() {
             return (
               <div
                 className={cn(
-                  "relative rounded-2xl border p-5 transition-all duration-300 flex flex-col justify-between gap-4",
+                  "relative rounded-xl border p-5 transition-all duration-300 flex flex-col justify-between gap-4",
                   isSdActive
-                    ? "border-emerald-500/50 bg-emerald-500/5 ring-1 ring-emerald-500/20 shadow-soft"
-                    : "border-border/40 bg-background/50 hover:border-border"
+                    ? "border-emerald-500/50 bg-emerald-500/5 ring-1 ring-emerald-500/20"
+                    : "border-border bg-background/50 hover:border-border"
                 )}
               >
                 <div>
                   <div className="flex items-start justify-between">
                     <div>
                       <div className="flex items-center gap-2">
-                        <h3 className="font-bold text-base text-foreground">SwiftData Reseller API</h3>
+                        <h3 className="font-semibold text-sm text-foreground">SwiftData Reseller API</h3>
                         {isSdActive ? (
                           <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-bold text-emerald-400 border border-emerald-500/30">
                             <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
                             Primary Active
                           </span>
                         ) : (
-                          <span className="inline-flex items-center rounded-full bg-secondary/80 px-2 py-0.5 text-[10px] font-bold text-muted-foreground border border-border/40">
+                          <span className="inline-flex items-center rounded-full bg-secondary/80 px-2 py-0.5 text-[10px] font-bold text-muted-foreground border border-border">
                             Standby Backup
                           </span>
                         )}
@@ -668,14 +668,14 @@ export function AdminIntegrationsTab() {
       </div>
 
       {/* Automated Low-Balance SMS/WhatsApp Alert Section */}
-      <div className="overflow-hidden rounded-[2rem] border border-border/40 bg-card shadow-soft p-6 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-border/40 pb-4">
+      <div className="overflow-hidden rounded-xl border border-border bg-card p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-border pb-4">
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-500">
               <Bell className="h-5 w-5" />
             </div>
             <div>
-              <h3 className="text-base font-bold text-foreground">Automated Low-Balance Notification Guard</h3>
+              <h3 className="text-sm font-semibold text-foreground">Automated Low-Balance Notification Guard</h3>
               <p className="text-xs text-muted-foreground">
                 Monitors DataHub & SwiftData provider balances and dispatches instant SMS alerts to admin when balance is low.
               </p>
@@ -689,7 +689,7 @@ export function AdminIntegrationsTab() {
 
         <div className="grid gap-4 sm:grid-cols-3">
           <div className="space-y-1.5">
-            <label className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground ml-1">
+            <label className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground ml-1">
               Low-Balance Threshold (GHS)
             </label>
             <div className="relative">
@@ -699,13 +699,13 @@ export function AdminIntegrationsTab() {
                 min="10"
                 value={alertConfig.threshold}
                 onChange={(e) => setAlertConfig(prev => ({ ...prev, threshold: Number(e.target.value) }))}
-                className="h-11 rounded-xl bg-background pl-8 text-xs font-bold"
+                className="h-10 rounded-lg bg-background pl-8 text-xs font-bold"
               />
             </div>
           </div>
 
           <div className="space-y-1.5">
-            <label className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground ml-1">
+            <label className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground ml-1">
               Admin Alert Phone (SMS)
             </label>
             <div className="relative">
@@ -715,20 +715,20 @@ export function AdminIntegrationsTab() {
                 value={alertConfig.phone}
                 onChange={(e) => setAlertConfig(prev => ({ ...prev, phone: e.target.value }))}
                 placeholder="0598170947"
-                className="h-11 rounded-xl bg-background pl-10 text-xs font-bold"
+                className="h-10 rounded-lg bg-background pl-10 text-xs font-bold"
               />
             </div>
           </div>
 
           <div className="space-y-1.5">
-            <label className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground ml-1">
+            <label className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground ml-1">
               Alert Channels
             </label>
             <div className="flex items-center gap-2 h-11">
               <span className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs font-bold text-emerald-400">
                 <CheckCircle2 className="h-3.5 w-3.5" /> SMS (Active)
               </span>
-              <span className="inline-flex items-center gap-1.5 rounded-xl border border-border/40 bg-secondary/40 px-3 py-2 text-xs font-semibold text-muted-foreground">
+              <span className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-secondary/40 px-3 py-2 text-xs font-semibold text-muted-foreground">
                 WhatsApp (Ready)
               </span>
             </div>
@@ -751,7 +751,7 @@ export function AdminIntegrationsTab() {
             type="button"
             onClick={handleSaveAlertConfig}
             disabled={isSavingAlert}
-            className="w-full sm:w-auto h-10 rounded-xl gap-2 text-xs font-bold bg-primary text-primary-foreground shadow-soft hover:scale-105 transition-all"
+            className="w-full sm:w-auto h-10 rounded-xl gap-2 text-xs font-bold bg-primary text-primary-foreground transition-all"
           >
             {isSavingAlert ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
             Save Alert Preferences
@@ -759,28 +759,28 @@ export function AdminIntegrationsTab() {
         </div>
       </div>
 
-      <div className="overflow-hidden rounded-[2rem] border border-border/40 bg-card shadow-soft">
-        <div className="flex flex-col gap-4 border-b border-border/40 bg-card/50 p-6 sm:flex-row sm:items-center sm:justify-between">
+      <div className="overflow-hidden rounded-xl border border-border bg-card">
+        <div className="flex flex-col gap-4 border-b border-border bg-card p-6 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h2 className="text-xl font-bold tracking-tight">Data Providers</h2>
+            <h2 className="text-base font-semibold tracking-tight">Data Providers</h2>
             <p className="text-sm text-muted-foreground">Manage API keys and active fulfillment providers.</p>
           </div>
-          <Button onClick={() => saveConfig(config)} className="h-10 w-full rounded-xl bg-primary px-6 font-bold shadow-soft transition-all hover:scale-105 sm:w-auto">
+          <Button onClick={() => saveConfig(config)} className="h-10 w-full rounded-xl bg-primary px-6 font-bold transition-all sm:w-auto">
             Save Changes
           </Button>
         </div>
 
         {/* Dynamic Provider Routing Toggles */}
-        <div className="border-b border-border/40 bg-card/10 p-6 space-y-4">
+        <div className="border-b border-border bg-card/10 p-5 space-y-4">
           <h3 className="text-sm font-bold uppercase tracking-wider text-primary">Service Fulfillment Routing</h3>
           <p className="text-xs text-muted-foreground -mt-2">Dynamically switch which provider API is active for each type of service purchase.</p>
           <div className="grid gap-4 sm:grid-cols-3">
             <div className="space-y-2">
-              <label className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Data Packages</label>
+              <label className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Data Packages</label>
               <select
                 value={config.active_data || "swiftdata"}
                 onChange={(e) => setConfig((prev: any) => ({ ...prev, active_data: e.target.value }))}
-                className="w-full h-11 rounded-xl border border-input bg-background px-3.5 text-xs text-foreground focus:border-primary/50 focus:ring-1 focus:ring-primary/20"
+                className="w-full h-10 rounded-lg border border-input bg-background px-3.5 text-xs text-foreground focus:border-primary/50 focus:ring-1 focus:ring-primary/20"
               >
                 {Object.entries(config.providers).map(([key, p]: [string, any]) => (
                   <option key={key} value={key}>{p.name}</option>
@@ -788,11 +788,11 @@ export function AdminIntegrationsTab() {
               </select>
             </div>
             <div className="space-y-2">
-              <label className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Airtime Top-ups</label>
+              <label className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Airtime Top-ups</label>
               <select
                 value={config.active_airtime || "swft"}
                 onChange={(e) => setConfig((prev: any) => ({ ...prev, active_airtime: e.target.value }))}
-                className="w-full h-11 rounded-xl border border-input bg-background px-3.5 text-xs text-foreground focus:border-primary/50 focus:ring-1 focus:ring-primary/20"
+                className="w-full h-10 rounded-lg border border-input bg-background px-3.5 text-xs text-foreground focus:border-primary/50 focus:ring-1 focus:ring-primary/20"
               >
                 {Object.entries(config.providers).map(([key, p]: [string, any]) => (
                   <option key={key} value={key}>{p.name}</option>
@@ -800,11 +800,11 @@ export function AdminIntegrationsTab() {
               </select>
             </div>
             <div className="space-y-2">
-              <label className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Utility Bills</label>
+              <label className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Utility Bills</label>
               <select
                 value={config.active_utility || "swft"}
                 onChange={(e) => setConfig((prev: any) => ({ ...prev, active_utility: e.target.value }))}
-                className="w-full h-11 rounded-xl border border-input bg-background px-3.5 text-xs text-foreground focus:border-primary/50 focus:ring-1 focus:ring-primary/20"
+                className="w-full h-10 rounded-lg border border-input bg-background px-3.5 text-xs text-foreground focus:border-primary/50 focus:ring-1 focus:ring-primary/20"
               >
                 {Object.entries(config.providers).map(([key, p]: [string, any]) => (
                   <option key={key} value={key}>{p.name}</option>
@@ -822,35 +822,35 @@ export function AdminIntegrationsTab() {
             const isActive = config.active === key;
 
             return (
-              <div key={key} className={`relative overflow-hidden rounded-2xl border p-6 transition-all ${isActiveAny ? "border-primary/50 bg-primary/5" : "border-border/40 bg-background/50"}`}>
+              <div key={key} className={`relative overflow-hidden rounded-xl border p-6 transition-all ${isActiveAny ? "border-primary/50 bg-primary/5" : "border-border bg-background/50"}`}>
                 {isActiveAny && (
                   <div className="absolute right-4 top-4 flex flex-col gap-1.5 items-end">
                     {isActiveForData && (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-indigo-500/20 px-2.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-indigo-400 border border-indigo-500/30">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-indigo-500/20 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-indigo-400 border border-indigo-500/30">
                         Active for Data
                       </span>
                     )}
                     {isActiveForAirtime && (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/20 px-2.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-amber-400 border border-amber-500/30">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/20 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-400 border border-amber-500/30">
                         Active for Airtime
                       </span>
                     )}
                     {isActiveForUtility && (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-sky-500/20 px-2.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-sky-400 border border-sky-500/30">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-sky-500/20 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-sky-400 border border-sky-500/30">
                         Active for Utilities
                       </span>
                     )}
                   </div>
                 )}
-                <h3 className="text-lg font-bold">{provider.name}</h3>
+                <h3 className="text-sm font-semibold">{provider.name}</h3>
                 <p className="mt-1 text-xs text-muted-foreground">Configure {provider.name} settings</p>
                 <div className="mt-5 grid gap-4 md:grid-cols-2">
                   <div className="space-y-2">
-                    <label className="ml-1 text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Base URL</label>
+                    <label className="ml-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Base URL</label>
                     <Input value={provider.base_url} onChange={(e) => updateProvider(key, "base_url", e.target.value)} className="h-12 rounded-xl bg-background/80 focus:ring-2 focus:ring-primary/20" />
                   </div>
                   <div className="space-y-2">
-                    <label className="ml-1 text-[10px] font-bold uppercase tracking-widest text-muted-foreground">API Key / Secret</label>
+                    <label className="ml-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">API Key / Secret</label>
                     <Input type="password" value={provider.api_key} onChange={(e) => updateProvider(key, "api_key", e.target.value)} placeholder="Enter API key…" className="h-12 rounded-xl bg-background/80 focus:ring-2 focus:ring-primary/20" />
                   </div>
                 </div>
@@ -909,10 +909,10 @@ export function AdminIntegrationsTab() {
       {isSwiftActive && (
         <div className="grid gap-6 md:grid-cols-2">
           {/* Balances & Transfer */}
-          <div className="overflow-hidden rounded-[2rem] border border-border/40 bg-card shadow-soft p-6 space-y-6">
+          <div className="overflow-hidden rounded-xl border border-border bg-card p-5 space-y-6">
             <div className="flex items-center justify-between border-b border-border/45 pb-4">
               <div>
-                <h3 className="text-lg font-bold text-foreground">SwiftData Wallet Balances</h3>
+                <h3 className="text-sm font-semibold text-foreground">SwiftData Wallet Balances</h3>
                 <p className="text-xs text-muted-foreground">Live Main and API wallets balance tracking</p>
               </div>
               <div className="flex items-center gap-2">
@@ -934,7 +934,7 @@ export function AdminIntegrationsTab() {
 
             {/* Wallet cards */}
             <div className="grid grid-cols-2 gap-4">
-              <div className="bg-background border border-border rounded-2xl p-4 flex flex-col justify-between">
+              <div className="bg-background border border-border rounded-xl p-4 flex flex-col justify-between">
                 <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Main Wallet</span>
                 <span className="text-xl font-bold text-foreground mt-2">
                   {balances?.balance?.mainBalance !== undefined
@@ -942,7 +942,7 @@ export function AdminIntegrationsTab() {
                     : (loadingBalances ? "..." : "GHS 0.00")}
                 </span>
               </div>
-              <div className="bg-background border border-border rounded-2xl p-4 flex flex-col justify-between">
+              <div className="bg-background border border-border rounded-xl p-4 flex flex-col justify-between">
                 <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">API (Fulfillment)</span>
                 <span className="text-xl font-bold text-emerald-500 mt-2">
                   {balances?.balance?.apiBalance !== undefined
@@ -953,11 +953,11 @@ export function AdminIntegrationsTab() {
             </div>
 
             {/* Transfer form */}
-            <div className="border-t border-border/40 pt-4 space-y-4">
+            <div className="border-t border-border pt-4 space-y-4">
               <h4 className="text-sm font-bold text-foreground">Inter-Wallet Transfer</h4>
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="space-y-1">
-                  <label className="text-[9px] font-bold text-muted-foreground uppercase tracking-widest ml-1">Direction</label>
+                  <label className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider ml-1">Direction</label>
                   <select
                     value={transferDirection}
                     onChange={(e) => setTransferDirection(e.target.value as any)}
@@ -968,7 +968,7 @@ export function AdminIntegrationsTab() {
                   </select>
                 </div>
                 <div className="space-y-1">
-                  <label className="text-[9px] font-bold text-muted-foreground uppercase tracking-widest ml-1">Amount (GHS)</label>
+                  <label className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider ml-1">Amount (GHS)</label>
                   <Input
                     type="number"
                     min="1"
@@ -990,10 +990,10 @@ export function AdminIntegrationsTab() {
           </div>
 
           {/* ISP Gateways Status */}
-          <div className="overflow-hidden rounded-[2rem] border border-border/40 bg-card shadow-soft p-6 space-y-6">
+          <div className="overflow-hidden rounded-xl border border-border bg-card p-5 space-y-6">
             <div className="flex items-center justify-between border-b border-border/45 pb-4">
               <div>
-                <h3 className="text-lg font-bold text-foreground">ISP Gateway Statuses</h3>
+                <h3 className="text-sm font-semibold text-foreground">ISP Gateway Statuses</h3>
                 <p className="text-xs text-muted-foreground">Real-time status of downstream ISP networks</p>
               </div>
               <Button size="icon" variant="ghost" onClick={fetchSwiftDataState} disabled={loadingStatus} className="rounded-xl h-9 w-9">

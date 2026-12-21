@@ -1,26 +1,58 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { 
-  Activity, AlertTriangle, CheckCircle2, Clock, Code, 
-  ExternalLink, Filter, RefreshCw, Search, Shield, 
-  Terminal, Webhook, XCircle 
-} from "lucide-react";
+import { Activity, CheckCircle2, Code, RefreshCw, Terminal, X, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { supabase } from "@/integrations/supabase/client";
 import { formatGHS, timeAgo } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import {
+  AdminBadge,
+  AdminEmptyState,
+  AdminListSkeleton,
+  AdminPanel,
+  AdminSearchInput,
+  AdminSegmentedControl,
+  ADMIN_TONE_STYLES,
+} from "@/components/admin/ui/AdminUi";
+
+type AuditEventSource = "ledger" | "fulfillment";
+type AuditEventStatus = "success" | "error" | "processing" | "pending";
+type AuditSourceFilter = "all" | AuditEventSource;
+
+interface AuditEvent {
+  id: string;
+  source: AuditEventSource;
+  event: string;
+  status: AuditEventStatus;
+  details: string;
+  amount?: number;
+  timestamp: string;
+  payload: unknown;
+}
+
+const AUDIT_REFRESH_INTERVAL_MS = 15_000;
+
+function AuditStatusIcon({ eventStatus }: { eventStatus: AuditEventStatus }) {
+  const toneClassName =
+    eventStatus === "success" ? ADMIN_TONE_STYLES.success : eventStatus === "error" ? ADMIN_TONE_STYLES.danger : ADMIN_TONE_STYLES.info;
+  const StatusIcon = eventStatus === "success" ? CheckCircle2 : eventStatus === "error" ? XCircle : Activity;
+  return (
+    <span className={cn("flex h-8 w-8 shrink-0 items-center justify-center rounded-lg", toneClassName)}>
+      <StatusIcon className="h-4 w-4" />
+    </span>
+  );
+}
 
 export function AdminAuditLogsTab() {
-  const [search, setSearch] = useState("");
-  const [filterType, setFilterType] = useState<string>("all");
-  const [selectedPayload, setSelectedPayload] = useState<any | null>(null);
+  const [searchText, setSearchText] = useState("");
+  const [sourceFilter, setSourceFilter] = useState<AuditSourceFilter>("all");
+  const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
 
-  const { data: logs, isLoading, refetch } = useQuery({
+  const { data: auditEvents, isLoading, isFetching, refetch } = useQuery({
     queryKey: ["admin-audit-logs"],
-    queryFn: async () => {
-      // Pull recent wallet transactions and order status transitions as audit stream
-      const [txRes, ordersRes] = await Promise.all([
+    queryFn: async (): Promise<AuditEvent[]> => {
+      // Wallet transactions and order status changes together make up the audit stream.
+      const [walletTransactionsResponse, ordersResponse] = await Promise.all([
         supabase
           .from("wallet_transactions")
           .select("id, user_id, type, amount, status, description, created_at")
@@ -33,207 +65,152 @@ export function AdminAuditLogsTab() {
           .limit(40),
       ]);
 
-      const events: any[] = [];
+      const combinedEvents: AuditEvent[] = [];
 
-      (txRes.data || []).forEach((tx) => {
-        events.push({
-          id: tx.id,
+      (walletTransactionsResponse.data || []).forEach((walletTransaction: any) => {
+        combinedEvents.push({
+          id: walletTransaction.id,
           source: "ledger",
-          event: `Wallet ${tx.type.toUpperCase()}`,
-          status: tx.status === "completed" ? "success" : "pending",
-          details: tx.description || `${tx.type} of GHS ${tx.amount}`,
-          amount: tx.amount,
-          timestamp: tx.created_at,
-          payload: tx,
+          event: `Wallet ${walletTransaction.type.toUpperCase()}`,
+          status: walletTransaction.status === "completed" ? "success" : "pending",
+          details: walletTransaction.description || `${walletTransaction.type} of GHS ${walletTransaction.amount}`,
+          amount: walletTransaction.amount,
+          timestamp: walletTransaction.created_at,
+          payload: walletTransaction,
         });
       });
 
-      (ordersRes.data || []).forEach((ord) => {
-        events.push({
-          id: ord.id,
+      (ordersResponse.data || []).forEach((orderRow: any) => {
+        combinedEvents.push({
+          id: orderRow.id,
           source: "fulfillment",
-          event: `Order Ref: ${ord.reference || ord.id.slice(0, 8)}`,
-          status: ord.status === "delivered" ? "success" : ord.status === "failed" ? "error" : "processing",
-          details: `${ord.network?.name || "Network"} · ${ord.recipient_phone} · ${ord.notes || ord.status}`,
-          amount: ord.sell_price,
-          timestamp: ord.updated_at || ord.created_at,
-          payload: ord,
+          event: `Order ${orderRow.reference || orderRow.id.slice(0, 8)}`,
+          status: orderRow.status === "delivered" ? "success" : orderRow.status === "failed" ? "error" : "processing",
+          details: `${orderRow.network?.name || "Network"} · ${orderRow.recipient_phone} · ${orderRow.notes || orderRow.status}`,
+          amount: orderRow.sell_price,
+          timestamp: orderRow.updated_at || orderRow.created_at,
+          payload: orderRow,
         });
       });
 
-      // Sort combined chronologically
-      events.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
-      return events;
+      combinedEvents.sort((firstEvent, secondEvent) => new Date(secondEvent.timestamp).getTime() - new Date(firstEvent.timestamp).getTime());
+      return combinedEvents;
     },
-    refetchInterval: 15000,
+    refetchInterval: AUDIT_REFRESH_INTERVAL_MS,
   });
 
-  const filteredLogs = (logs || []).filter((log) => {
-    if (filterType !== "all" && log.source !== filterType) return false;
-    if (!search) return true;
-    const term = search.toLowerCase();
+  if (isLoading) return <AdminListSkeleton rowCount={8} />;
+
+  const allEvents = auditEvents ?? [];
+  const normalizedSearch = searchText.toLowerCase();
+  const visibleEvents = allEvents.filter((auditEvent) => {
+    if (sourceFilter !== "all" && auditEvent.source !== sourceFilter) return false;
+    if (!normalizedSearch) return true;
     return (
-      log.event.toLowerCase().includes(term) ||
-      log.details.toLowerCase().includes(term) ||
-      log.id.toLowerCase().includes(term)
+      auditEvent.event.toLowerCase().includes(normalizedSearch) ||
+      auditEvent.details.toLowerCase().includes(normalizedSearch) ||
+      auditEvent.id.toLowerCase().includes(normalizedSearch)
     );
   });
+  const selectedEvent = allEvents.find((auditEvent) => auditEvent.id === selectedEventId) ?? null;
 
   return (
-    <div className="space-y-6 animate-in fade-in duration-300">
-      
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 rounded-2xl border border-border/40 bg-card p-6 shadow-soft">
-        <div>
-          <div className="flex items-center gap-2">
-            <Terminal className="h-5 w-5 text-primary" />
-            <h2 className="text-xl font-bold tracking-tight text-foreground">System Audit & Webhook Stream</h2>
-          </div>
-          <p className="text-xs text-muted-foreground mt-1">
-            Real-time telemetry stream of incoming webhook events, financial ledger transitions, and provider status syncs.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2.5">
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => refetch()}
-            className="rounded-xl h-9 gap-2 border-border/60 text-xs font-bold"
-          >
-            <RefreshCw className={cn("h-3.5 w-3.5", isLoading && "animate-spin")} />
-            Live Stream (15s)
-          </Button>
-        </div>
-      </div>
-
-      {/* Search & Filters */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div className="relative w-full sm:w-80">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground/60" />
-          <Input
-            type="text"
-            placeholder="Search event, reference, or description..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="h-10 rounded-xl bg-background pl-9 text-xs font-semibold"
-          />
-        </div>
-
-        <div className="flex items-center gap-2">
-          {["all", "fulfillment", "ledger"].map((type) => (
-            <button
-              key={type}
-              type="button"
-              onClick={() => setFilterType(type)}
-              className={cn(
-                "rounded-xl px-3 py-1.5 text-xs font-bold capitalize transition-all",
-                filterType === type
-                  ? "bg-primary text-primary-foreground shadow-sm"
-                  : "bg-secondary/60 text-muted-foreground hover:text-foreground"
-              )}
+    <div className="grid gap-4 md:gap-5 xl:grid-cols-[minmax(0,1fr)_400px]">
+      <AdminPanel
+        divided
+        title="Event stream"
+        description={
+          <span className="flex items-center gap-1.5">
+            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+            Live · refreshes every {AUDIT_REFRESH_INTERVAL_MS / 1000}s · {visibleEvents.length} events
+          </span>
+        }
+        actions={
+          <>
+            <AdminSegmentedControl
+              ariaLabel="Filter by source"
+              value={sourceFilter}
+              onChange={setSourceFilter}
+              options={[
+                { value: "all", label: "All" },
+                { value: "fulfillment", label: "Orders" },
+                { value: "ledger", label: "Wallets" },
+              ]}
+            />
+            <AdminSearchInput value={searchText} onChange={setSearchText} placeholder="Event, reference, detail…" className="sm:w-56" />
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => refetch()}
+              aria-label="Refresh events"
+              className="h-9 w-9 rounded-lg p-0"
             >
-              {type === "all" ? "All Events" : type === "fulfillment" ? "Orders & Gateways" : "Ledger & Wallets"}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* Main Audit Feed Table */}
-      <div className="grid gap-6 lg:grid-cols-3">
-        <div className="overflow-hidden rounded-2xl border border-border/40 bg-card shadow-soft lg:col-span-2">
-          <div className="border-b border-border/40 bg-card/50 p-4 flex items-center justify-between">
-            <span className="text-xs font-bold text-foreground">Real-Time Event Stream</span>
-            <span className="text-[11px] font-mono text-muted-foreground">{filteredLogs.length} events logged</span>
-          </div>
-
-          <div className="divide-y divide-border/40 max-h-[600px] overflow-y-auto">
-            {filteredLogs.map((log) => (
-              <div
-                key={log.id}
-                onClick={() => setSelectedPayload(log.payload)}
-                className="flex items-center justify-between p-4 transition-colors hover:bg-accent/40 cursor-pointer"
-              >
-                <div className="flex items-center gap-3">
-                  <div className={cn(
-                    "flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border text-xs",
-                    log.status === "success" ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-500" :
-                    log.status === "error" ? "border-rose-500/30 bg-rose-500/10 text-rose-500" :
-                    "border-sky-500/30 bg-sky-500/10 text-sky-400"
-                  )}>
-                    {log.status === "success" ? <CheckCircle2 className="h-4 w-4" /> :
-                     log.status === "error" ? <XCircle className="h-4 w-4" /> :
-                     <Activity className="h-4 w-4 animate-pulse" />}
-                  </div>
-
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="font-bold text-xs text-foreground">{log.event}</span>
-                      <span className="rounded-md bg-secondary/80 border border-border/40 px-1.5 py-0.5 text-[9px] font-mono uppercase text-muted-foreground">
-                        {log.source}
+              <RefreshCw className={cn("h-3.5 w-3.5", isFetching && "animate-spin")} />
+            </Button>
+          </>
+        }
+      >
+        {visibleEvents.length === 0 ? (
+          <AdminEmptyState icon={Terminal} title="No matching events" />
+        ) : (
+          <ul className="max-h-[640px] divide-y divide-border overflow-y-auto">
+            {visibleEvents.map((auditEvent) => {
+              const isSelected = auditEvent.id === selectedEventId;
+              return (
+                <li key={`${auditEvent.source}-${auditEvent.id}`}>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedEventId(isSelected ? null : auditEvent.id)}
+                    aria-pressed={isSelected}
+                    className={cn(
+                      "flex w-full items-center gap-3 px-5 py-3 text-left transition-colors",
+                      isSelected ? "bg-primary/5" : "hover:bg-accent/40",
+                    )}
+                  >
+                    <AuditStatusIcon eventStatus={auditEvent.status} />
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-center gap-2">
+                        <span className="truncate text-sm font-medium text-foreground">{auditEvent.event}</span>
+                        <AdminBadge className="font-mono uppercase">{auditEvent.source === "ledger" ? "wallet" : "order"}</AdminBadge>
                       </span>
-                    </div>
-                    <p className="text-[11px] text-muted-foreground mt-0.5 truncate max-w-sm">
-                      {log.details}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="text-right">
-                  {log.amount !== undefined && (
-                    <span className="font-bold text-xs text-foreground block tabular-nums">
-                      {formatGHS(log.amount)}
+                      <span className="mt-0.5 block truncate text-xs text-muted-foreground">{auditEvent.details}</span>
                     </span>
-                  )}
-                  <span className="text-[10px] text-muted-foreground font-mono">
-                    {timeAgo(log.timestamp)}
-                  </span>
-                </div>
-              </div>
-            ))}
+                    <span className="shrink-0 text-right">
+                      {auditEvent.amount !== undefined && (
+                        <span className="block text-sm font-semibold tabular-nums text-foreground">{formatGHS(auditEvent.amount)}</span>
+                      )}
+                      <span className="block text-xs text-muted-foreground">{timeAgo(auditEvent.timestamp)}</span>
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </AdminPanel>
 
-            {filteredLogs.length === 0 && (
-              <div className="p-12 text-center text-xs text-muted-foreground">
-                No matching system events found.
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Payload Inspector Panel */}
-        <div className="overflow-hidden rounded-2xl border border-border/40 bg-card p-5 shadow-soft space-y-3">
-          <div className="flex items-center justify-between border-b border-border/40 pb-3">
-            <div className="flex items-center gap-2">
-              <Code className="h-4 w-4 text-primary" />
-              <h3 className="font-bold text-xs text-foreground">Raw Payload Inspector</h3>
-            </div>
-            {selectedPayload && (
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => setSelectedPayload(null)}
-                className="h-7 px-2 text-[10px]"
-              >
-                Clear
-              </Button>
-            )}
-          </div>
-
-          {selectedPayload ? (
-            <div className="space-y-3">
-              <pre className="max-h-[500px] overflow-auto rounded-xl bg-background/90 p-3.5 text-[11px] font-mono text-foreground leading-relaxed border border-border/60">
-                {JSON.stringify(selectedPayload, null, 2)}
-              </pre>
-            </div>
-          ) : (
-            <div className="flex flex-col items-center justify-center py-20 text-center text-xs text-muted-foreground space-y-2">
-              <Webhook className="h-8 w-8 opacity-20" />
-              <p>Click any event in the live stream to inspect its raw JSON metadata and diagnostic headers.</p>
-            </div>
-          )}
-        </div>
-      </div>
-
+      <AdminPanel
+        divided
+        className="xl:sticky xl:top-24 xl:self-start"
+        icon={Code}
+        title="Payload inspector"
+        description={selectedEvent ? selectedEvent.event : "Select an event to see its raw record"}
+        actions={
+          selectedEvent && (
+            <Button size="sm" variant="ghost" onClick={() => setSelectedEventId(null)} aria-label="Clear selection" className="h-8 w-8 rounded-lg p-0">
+              <X className="h-4 w-4" />
+            </Button>
+          )
+        }
+      >
+        {selectedEvent ? (
+          <pre className="max-h-[560px] overflow-auto bg-secondary/40 p-4 font-mono text-xs leading-relaxed text-foreground">
+            {JSON.stringify(selectedEvent.payload, null, 2)}
+          </pre>
+        ) : (
+          <AdminEmptyState icon={Code} title="Nothing selected" description="Click an event in the stream to inspect its JSON." />
+        )}
+      </AdminPanel>
     </div>
   );
 }

@@ -1,11 +1,22 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, Loader2, Search, ShieldCheck, Trash2, UserCog, Users } from "lucide-react";
+import { CheckCircle2, Loader2, ShieldCheck, Store, Trash2, UserCog, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import { AdminUserDetailsModal } from "@/components/dashboard/AdminUserDetailsModal";
+import {
+  AdminBadge,
+  AdminEmptyState,
+  AdminListSkeleton,
+  AdminPanel,
+  AdminSearchInput,
+  AdminSegmentedControl,
+  AdminStatGrid,
+  AdminStatTile,
+  type AdminTone,
+} from "@/components/admin/ui/AdminUi";
 
 const AVATAR_COLORS = [
   "bg-sky-600",
@@ -17,342 +28,317 @@ const AVATAR_COLORS = [
   "bg-orange-600",
 ];
 
-function getInitials(name: string) {
-  const parts = name.trim().split(/\s+/);
-  return parts.length >= 2
-    ? (parts[0][0] + parts[1][0]).toUpperCase()
-    : name.slice(0, 2).toUpperCase();
+const ROLE_TONES: Record<string, AdminTone> = {
+  admin: "danger",
+  agent: "warning",
+  user: "neutral",
+};
+
+type RoleFilter = "all" | "user" | "agent" | "admin";
+
+function getInitials(displayName: string) {
+  const nameParts = displayName.trim().split(/\s+/);
+  return nameParts.length >= 2
+    ? (nameParts[0][0] + nameParts[1][0]).toUpperCase()
+    : displayName.slice(0, 2).toUpperCase();
 }
 
 function getAvatarColor(seed: string) {
-  const n = seed.split("").reduce((a, c) => a + c.charCodeAt(0), 0);
-  return AVATAR_COLORS[n % AVATAR_COLORS.length];
+  const characterSum = seed.split("").reduce((runningSum, character) => runningSum + character.charCodeAt(0), 0);
+  return AVATAR_COLORS[characterSum % AVATAR_COLORS.length];
 }
 
-function UserAvatar({ name }: { name: string }) {
+function UserAvatar({ displayName }: { displayName: string }) {
   return (
     <div
       className={cn(
-        "flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl text-sm font-bold text-white",
-        getAvatarColor(name)
+        "flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white",
+        getAvatarColor(displayName),
       )}
     >
-      {getInitials(name)}
+      {getInitials(displayName)}
     </div>
   );
 }
 
-function Skeleton({ className }: { className?: string }) {
-  return <div className={cn("animate-pulse rounded-2xl bg-border/40", className)} />;
+function detectNetworkFromPhone(phoneNumber: string) {
+  let localNumber = phoneNumber.replace(/\D/g, "");
+  if (localNumber.startsWith("233")) localNumber = "0" + localNumber.substring(3);
+  const networkPrefix = localNumber.substring(0, 3);
+  if (["024", "054", "055", "059", "025", "053"].includes(networkPrefix)) return "MTN";
+  if (["020", "050"].includes(networkPrefix)) return "TELECEL";
+  if (["027", "057", "026", "056"].includes(networkPrefix)) return "AIRTELTIGO";
+  return "MTN";
 }
 
 export function AdminUsersTab() {
-  const qc = useQueryClient();
+  const queryClient = useQueryClient();
   const { toast } = useToast();
-  const [busyId, setBusyId] = useState<string | null>(null);
-  const [search, setSearch] = useState("");
+  const [busyUserId, setBusyUserId] = useState<string | null>(null);
+  const [searchText, setSearchText] = useState("");
+  const [roleFilter, setRoleFilter] = useState<RoleFilter>("all");
   const [selectedUser, setSelectedUser] = useState<any | null>(null);
   const [verifyingUserId, setVerifyingUserId] = useState<string | null>(null);
-  const [verifiedUserNames, setVerifiedUserNames] = useState<Record<string, string>>({});
+  const [verifiedMomoNames, setVerifiedMomoNames] = useState<Record<string, string>>({});
 
-  const detectNetwork = (phone: string) => {
-    let num = phone.replace(/\D/g, "");
-    if (num.startsWith("233")) {
-      num = "0" + num.substring(3);
-    }
-    const pfx = num.substring(0, 3);
-    if (["024", "054", "055", "059", "025", "053"].includes(pfx)) return "MTN";
-    if (["020", "050"].includes(pfx)) return "TELECEL";
-    if (["027", "057", "026", "056"].includes(pfx)) return "AIRTELTIGO";
-    return "MTN";
-  };
-
-  const verifyUserMomoName = async (userId: string, phone: string) => {
+  const verifyUserMomoName = async (userId: string, phoneNumber: string) => {
     setVerifyingUserId(userId);
-    let num = phone.replace(/\D/g, "");
-    if (num.startsWith("233")) {
-      num = "0" + num.substring(3);
-    }
-    const network = detectNetwork(num);
+    let localNumber = phoneNumber.replace(/\D/g, "");
+    if (localNumber.startsWith("233")) localNumber = "0" + localNumber.substring(3);
+    const momoNetwork = detectNetworkFromPhone(localNumber);
     try {
-      const { data, error } = await supabase.functions.invoke("paystack-resolve", {
-        body: { momo_number: num, momo_network: network }
+      const { data: resolveResult } = await supabase.functions.invoke("paystack-resolve", {
+        body: { momo_number: localNumber, momo_network: momoNetwork },
       });
-      if (data?.ok && data?.account_name) {
-        setVerifiedUserNames(prev => ({ ...prev, [userId]: data.account_name }));
-        toast({ title: "Name Verified", description: `${data.account_name}` });
+      if (resolveResult?.ok && resolveResult?.account_name) {
+        setVerifiedMomoNames((previousNames) => ({ ...previousNames, [userId]: resolveResult.account_name }));
+        toast({ title: "Name Verified", description: `${resolveResult.account_name}` });
       } else {
-        setVerifiedUserNames(prev => ({ ...prev, [userId]: "Not Found" }));
-        toast({ title: "Verification Failed", description: data?.error || "Could not resolve name", variant: "destructive" });
+        setVerifiedMomoNames((previousNames) => ({ ...previousNames, [userId]: "Not Found" }));
+        toast({ title: "Verification Failed", description: resolveResult?.error || "Could not resolve name", variant: "destructive" });
       }
-    } catch (err: any) {
-      setVerifiedUserNames(prev => ({ ...prev, [userId]: "Error" }));
-      toast({ title: "Verification Error", description: err.message, variant: "destructive" });
+    } catch (verificationError: any) {
+      setVerifiedMomoNames((previousNames) => ({ ...previousNames, [userId]: "Error" }));
+      toast({ title: "Verification Error", description: verificationError.message, variant: "destructive" });
     } finally {
       setVerifyingUserId(null);
     }
   };
 
-  const { data, isLoading } = useQuery({
+  const { data: platformUsers, isLoading } = useQuery({
     queryKey: ["admin-users"],
     queryFn: async () => {
-      const [profilesRes, rolesRes, agentProfilesRes] = await Promise.all([
+      const [profilesResponse, rolesResponse, agentProfilesResponse] = await Promise.all([
         supabase.from("profiles").select("id, full_name, username, email, phone").order("created_at", { ascending: false }),
         supabase.from("user_roles").select("user_id, role"),
         supabase.from("agent_profiles").select("id, user_id, store_name, store_slug, activation_paid"),
       ]);
 
-      const rolesMap = new Map<string, string[]>();
-      (rolesRes.data ?? []).forEach((r: any) => {
-        const prev = rolesMap.get(r.user_id) ?? [];
-        rolesMap.set(r.user_id, [...prev, r.role]);
+      const rolesByUserId = new Map<string, string[]>();
+      (rolesResponse.data ?? []).forEach((roleRow: any) => {
+        const existingRoles = rolesByUserId.get(roleRow.user_id) ?? [];
+        rolesByUserId.set(roleRow.user_id, [...existingRoles, roleRow.role]);
       });
 
-      const agentProfileMap = new Map<string, any>();
-      (agentProfilesRes.data ?? []).forEach((ap: any) => {
-        agentProfileMap.set(ap.user_id, ap);
+      const agentProfileByUserId = new Map<string, any>();
+      (agentProfilesResponse.data ?? []).forEach((agentProfile: any) => {
+        agentProfileByUserId.set(agentProfile.user_id, agentProfile);
       });
 
-      return (profilesRes.data ?? []).map((p: any) => ({
-        ...p,
-        roles: rolesMap.get(p.id) ?? ["user"],
-        agentProfile: agentProfileMap.get(p.id) ?? null,
+      return (profilesResponse.data ?? []).map((profileRow: any) => ({
+        ...profileRow,
+        roles: rolesByUserId.get(profileRow.id) ?? ["user"],
+        agentProfile: agentProfileByUserId.get(profileRow.id) ?? null,
       }));
     },
   });
 
+  const refreshUserQueries = () => {
+    queryClient.invalidateQueries({ queryKey: ["admin-users"] });
+    queryClient.invalidateQueries({ queryKey: ["admin-overview"] });
+  };
+
   const removeUser = async (userId: string) => {
     if (!confirm("Are you sure you want to permanently delete this user?")) return;
-    setBusyId(userId);
+    setBusyUserId(userId);
     const { error } = await supabase.functions.invoke("admin-delete-user", { body: { user_id: userId } });
-    setBusyId(null);
+    setBusyUserId(null);
     if (error) { toast({ title: "Delete failed", description: error.message, variant: "destructive" }); return; }
     toast({ title: "User deleted successfully" });
-    qc.invalidateQueries({ queryKey: ["admin-users"] });
-    qc.invalidateQueries({ queryKey: ["admin-overview"] });
+    refreshUserQueries();
   };
 
   const makeAgent = async (userId: string) => {
-    setBusyId(userId);
+    setBusyUserId(userId);
     const { error } = await supabase.functions.invoke("admin-convert-agent", { body: { user_id: userId } });
-    setBusyId(null);
+    setBusyUserId(null);
     if (error) { toast({ title: "Conversion failed", description: error.message, variant: "destructive" }); return; }
     toast({ title: "Account promoted to agent" });
-    qc.invalidateQueries({ queryKey: ["admin-users"] });
-    qc.invalidateQueries({ queryKey: ["admin-overview"] });
+    refreshUserQueries();
   };
 
   const makeAdmin = async (userId: string) => {
-    const code = window.prompt("Enter the 4-digit security code to grant admin access:");
-    if (!code) return;
-    setBusyId(userId);
-    const { error } = await supabase.functions.invoke("admin-make-admin", { body: { user_id: userId, code: code.trim() } });
-    setBusyId(null);
+    const securityCode = window.prompt("Enter the 4-digit security code to grant admin access:");
+    if (!securityCode) return;
+    setBusyUserId(userId);
+    const { error } = await supabase.functions.invoke("admin-make-admin", { body: { user_id: userId, code: securityCode.trim() } });
+    setBusyUserId(null);
     if (error) { toast({ title: "Conversion failed", description: error.message, variant: "destructive" }); return; }
     toast({ title: "Account promoted to admin!" });
-    qc.invalidateQueries({ queryKey: ["admin-users"] });
-    qc.invalidateQueries({ queryKey: ["admin-overview"] });
+    refreshUserQueries();
   };
 
-  if (isLoading) {
-    return (
-      <div className="overflow-hidden rounded-2xl border border-border bg-card">
-        <div className="border-b border-border p-6">
-          <Skeleton className="mb-2 h-6 w-40" />
-          <Skeleton className="h-4 w-64" />
-        </div>
-        <div className="divide-y divide-border">
-          {[...Array(5)].map((_, i) => (
-            <div key={i} className="flex items-center gap-4 px-6 py-5">
-              <Skeleton className="h-11 w-11 shrink-0" />
-              <div className="flex-1 space-y-2">
-                <Skeleton className="h-4 w-36" />
-                <Skeleton className="h-3 w-52" />
-              </div>
-              <Skeleton className="h-8 w-24" />
-            </div>
-          ))}
-        </div>
-      </div>
-    );
-  }
+  if (isLoading) return <AdminListSkeleton rowCount={6} />;
 
-  const q = search.trim().toLowerCase();
-  const filtered = (data ?? []).filter((u: any) =>
-    !q ||
-    (u.full_name ?? "").toLowerCase().includes(q) ||
-    (u.username ?? "").toLowerCase().includes(q) ||
-    (u.email ?? "").toLowerCase().includes(q) ||
-    (u.phone ?? "").includes(q)
-  );
+  const allUsers = platformUsers ?? [];
+  const agentCount = allUsers.filter((platformUser: any) => platformUser.roles.includes("agent")).length;
+  const adminCount = allUsers.filter((platformUser: any) => platformUser.roles.includes("admin")).length;
+  const activeStoreCount = allUsers.filter((platformUser: any) => platformUser.agentProfile?.activation_paid).length;
+  const customerCount = allUsers.filter(
+    (platformUser: any) => !platformUser.roles.includes("agent") && !platformUser.roles.includes("admin"),
+  ).length;
 
-  const roleStyle: Record<string, string> = {
-    admin: "border-rose-500/30 bg-rose-500/10 text-rose-500",
-    agent: "border-amber-500/30 bg-amber-500/10 text-amber-600",
-    user:  "border-border bg-secondary text-muted-foreground",
-  };
+  const normalizedSearch = searchText.trim().toLowerCase();
+  const visibleUsers = allUsers.filter((platformUser: any) => {
+    const matchesRole =
+      roleFilter === "all" ||
+      (roleFilter === "user"
+        ? !platformUser.roles.includes("agent") && !platformUser.roles.includes("admin")
+        : platformUser.roles.includes(roleFilter));
+    const matchesSearch =
+      !normalizedSearch ||
+      (platformUser.full_name ?? "").toLowerCase().includes(normalizedSearch) ||
+      (platformUser.username ?? "").toLowerCase().includes(normalizedSearch) ||
+      (platformUser.email ?? "").toLowerCase().includes(normalizedSearch) ||
+      (platformUser.phone ?? "").includes(normalizedSearch);
+    return matchesRole && matchesSearch;
+  });
+
+  const actionButtonClassName = "h-8 rounded-lg text-xs font-medium";
 
   return (
-    <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-soft animate-in fade-in duration-300">
-      <div className="flex flex-col gap-4 border-b border-border bg-card p-6 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h2 className="text-xl font-bold tracking-tight text-foreground">Platform Users</h2>
-          <p className="text-xs text-muted-foreground mt-0.5">Manage accounts and permissions across the system.</p>
-        </div>
-        <div className="flex items-center gap-3">
-          <div className="relative">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground/60" />
-            <input
-              type="text"
-              placeholder="Search users…"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="h-10 w-56 rounded-xl border border-border bg-background pl-9 pr-3 text-xs font-semibold outline-none focus:ring-2 focus:ring-primary/20 hover:border-border/80 transition-all text-foreground placeholder:text-muted-foreground/50"
+    <div className="space-y-4 md:space-y-5">
+      <AdminStatGrid>
+        <AdminStatTile label="All accounts" value={allUsers.length.toLocaleString()} icon={Users} />
+        <AdminStatTile label="Customers" value={customerCount.toLocaleString()} icon={Users} tone="info" />
+        <AdminStatTile label="Agents" value={agentCount.toLocaleString()} icon={UserCog} tone="warning" hint={`${activeStoreCount} with an active store`} />
+        <AdminStatTile label="Admins" value={adminCount.toLocaleString()} icon={ShieldCheck} tone="danger" />
+      </AdminStatGrid>
+
+      <AdminPanel
+        divided
+        title="Accounts"
+        description={`${visibleUsers.length.toLocaleString()} of ${allUsers.length.toLocaleString()} shown`}
+        actions={
+          <>
+            <AdminSegmentedControl
+              ariaLabel="Filter by role"
+              value={roleFilter}
+              onChange={setRoleFilter}
+              options={[
+                { value: "all", label: "All" },
+                { value: "user", label: "Customers" },
+                { value: "agent", label: "Agents" },
+                { value: "admin", label: "Admins" },
+              ]}
             />
-          </div>
-          <div className="shrink-0 rounded-full bg-primary/10 px-3.5 py-1.5 text-xs font-semibold text-primary">
-            {filtered.length}{search ? ` of ${data?.length ?? 0}` : " registered"}
-          </div>
-        </div>
-      </div>
+            <AdminSearchInput value={searchText} onChange={setSearchText} placeholder="Name, email or phone" />
+          </>
+        }
+      >
+        {visibleUsers.length === 0 ? (
+          <AdminEmptyState
+            icon={Users}
+            title={searchText || roleFilter !== "all" ? "No accounts match these filters" : "No accounts yet"}
+            description={searchText || roleFilter !== "all" ? "Try another search or role." : undefined}
+          />
+        ) : (
+          <ul className="divide-y divide-border">
+            {visibleUsers.map((platformUser: any) => {
+              const displayName = platformUser.full_name || platformUser.username || "Anonymous User";
+              const isBusy = busyUserId === platformUser.id;
+              const verifiedMomoName = verifiedMomoNames[platformUser.id];
+              const momoLookupFailed = verifiedMomoName === "Not Found" || verifiedMomoName === "Error";
+              const isAgent = platformUser.roles.includes("agent");
 
-      <div className="divide-y divide-border">
-        {filtered.map((u: any) => {
-          const name = u.full_name || u.username || "Anonymous User";
-          return (
-            <div key={u.id} className="group flex flex-col gap-4 p-6 transition-all hover:bg-accent md:flex-row md:items-center md:justify-between">
-              <div className="flex items-center gap-4">
-                <UserAvatar name={name} />
-                <div>
-                  <p className="text-sm font-bold leading-tight text-foreground transition-colors group-hover:text-primary">{name}</p>
-                  <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5 text-xs font-semibold text-muted-foreground/80 items-center">
-                    {u.email && <span>{u.email}</span>}
-                    {u.phone && <><span className="hidden sm:inline opacity-40">·</span><span>{u.phone}</span></>}
-                    {u.phone && (
-                      <>
-                        <span className="hidden sm:inline opacity-40">·</span>
-                        {verifyingUserId === u.id ? (
-                          <span className="flex items-center gap-1 text-[10px] text-primary">
-                            <Loader2 className="h-3 w-3 animate-spin" /> Verifying...
-                          </span>
-                        ) : verifiedUserNames[u.id] ? (
-                          <span className={cn(
-                            "rounded-full px-2 py-0.5 border text-[9px] font-semibold leading-none",
-                            verifiedUserNames[u.id] === "Not Found" || verifiedUserNames[u.id] === "Error"
-                              ? "border-rose-500/20 bg-rose-500/10 text-rose-500"
-                              : "border-emerald-500/20 bg-emerald-500/10 text-emerald-500"
-                          )}>
-                            {verifiedUserNames[u.id] === "Not Found" || verifiedUserNames[u.id] === "Error"
-                              ? `MoMo Name: ${verifiedUserNames[u.id]}`
-                              : `Verified: ${verifiedUserNames[u.id]}`
-                            }
-                          </span>
-                        ) : (
-                          <button
-                            onClick={() => verifyUserMomoName(u.id, u.phone)}
-                            className="text-[10px] text-primary hover:underline hover:text-primary/80 transition-colors font-semibold"
-                          >
-                            Verify Paystack Name
-                          </button>
+              return (
+                <li
+                  key={platformUser.id}
+                  className="flex flex-col gap-3 px-5 py-4 transition-colors hover:bg-accent/40 lg:flex-row lg:items-center lg:justify-between"
+                >
+                  <div className="flex min-w-0 items-start gap-3">
+                    <UserAvatar displayName={displayName} />
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedUser(platformUser)}
+                          className="truncate text-sm font-semibold text-foreground hover:text-primary"
+                        >
+                          {displayName}
+                        </button>
+                        {platformUser.roles.map((roleName: string) => (
+                          <AdminBadge key={roleName} tone={ROLE_TONES[roleName] ?? "neutral"} className="capitalize">
+                            {roleName}
+                          </AdminBadge>
+                        ))}
+                        {isAgent && (
+                          <AdminBadge tone={platformUser.agentProfile?.activation_paid ? "success" : "danger"}>
+                            <Store className="h-3 w-3" />
+                            {platformUser.agentProfile?.activation_paid ? "Store active" : "Store inactive"}
+                          </AdminBadge>
                         )}
-                      </>
-                    )}
+                      </div>
+                      <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                        {platformUser.email && <span className="truncate">{platformUser.email}</span>}
+                        {platformUser.phone && <span className="font-mono">{platformUser.phone}</span>}
+                        {platformUser.phone &&
+                          (verifyingUserId === platformUser.id ? (
+                            <span className="flex items-center gap-1 text-primary">
+                              <Loader2 className="h-3 w-3 animate-spin" /> Verifying…
+                            </span>
+                          ) : verifiedMomoName ? (
+                            <AdminBadge tone={momoLookupFailed ? "danger" : "success"}>
+                              {momoLookupFailed ? `MoMo name: ${verifiedMomoName}` : `MoMo: ${verifiedMomoName}`}
+                            </AdminBadge>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => verifyUserMomoName(platformUser.id, platformUser.phone)}
+                              className="font-medium text-primary hover:underline"
+                            >
+                              Verify MoMo name
+                            </button>
+                          ))}
+                      </div>
+                    </div>
                   </div>
-                  <div className="mt-2.5 flex flex-wrap gap-1.5">
-                    {u.roles.map((r: string) => (
-                      <span key={r} className={cn("rounded-full border px-2.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider", roleStyle[r] ?? roleStyle.user)}>
-                        {r}
-                      </span>
-                    ))}
-                    {u.roles.includes("agent") && (
-                      u.agentProfile?.activation_paid ? (
-                        <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 text-emerald-600 px-2.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider">
-                          Active Store
-                        </span>
-                      ) : (
-                        <span className="rounded-full border border-rose-500/30 bg-rose-500/10 text-rose-500 px-2.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider">
-                          Store Inactive
-                        </span>
-                      )
-                    )}
-                  </div>
-                </div>
-              </div>
-              <div className="grid grid-cols-2 md:flex items-center gap-2.5 pt-3.5 md:pt-0 border-t border-border md:border-0">
-                <Button
-                  variant="outline" size="sm"
-                  className="col-span-full md:col-auto h-9 md:h-8 rounded-xl border-border bg-background text-xs font-semibold hover:border-primary/50 hover:bg-primary/5 hover:text-primary"
-                  onClick={() => setSelectedUser(u)}
-                >
-                  View Details
-                </Button>
-                {!u.roles.includes("agent") && (
-                  <Button
-                    variant="outline" size="sm"
-                    className="h-9 md:h-8 rounded-xl border-border bg-background text-xs font-semibold hover:border-amber-500/40 hover:bg-amber-500/5 hover:text-amber-600"
-                    disabled={busyId === u.id}
-                    onClick={() => makeAgent(u.id)}
-                  >
-                    {busyId === u.id
-                      ? <Loader2 className="h-4 w-4 md:h-3.5 md:w-3.5 animate-spin" />
-                      : <><UserCog className="mr-1.5 h-3.5 w-3.5 md:h-3 md:w-3" />Agent</>}
-                  </Button>
-                )}
-                {u.roles.includes("agent") && !u.agentProfile?.activation_paid && (
-                  <Button
-                    variant="outline" size="sm"
-                    className="h-9 md:h-8 rounded-xl border-emerald-500/30 bg-background text-xs font-semibold text-emerald-600 hover:border-emerald-500 hover:bg-emerald-500 hover:text-white"
-                    disabled={busyId === u.id}
-                    onClick={() => makeAgent(u.id)}
-                  >
-                    {busyId === u.id
-                      ? <Loader2 className="h-4 w-4 md:h-3.5 md:w-3.5 animate-spin" />
-                      : <><CheckCircle2 className="mr-1.5 h-3.5 w-3.5 md:h-3 md:w-3" />Verify Account</>}
-                  </Button>
-                )}
-                {!u.roles.includes("admin") && (
-                  <Button
-                    variant="outline" size="sm"
-                    className="h-9 md:h-8 rounded-xl border-border bg-background text-xs font-semibold hover:border-emerald-500/40 hover:bg-emerald-500/5 hover:text-emerald-600"
-                    disabled={busyId === u.id}
-                    onClick={() => makeAdmin(u.id)}
-                  >
-                    {busyId === u.id
-                      ? <Loader2 className="h-4 w-4 md:h-3.5 md:w-3.5 animate-spin" />
-                      : <><ShieldCheck className="mr-1.5 h-3.5 w-3.5 md:h-3 md:w-3" />Admin</>}
-                  </Button>
-                )}
-                <Button
-                  variant="ghost" size="sm"
-                  className="col-span-full md:col-auto h-9 md:h-8 md:w-8 rounded-xl text-muted-foreground/45 hover:bg-destructive/10 hover:text-destructive border border-border bg-background md:border-0 md:bg-transparent"
-                  disabled={busyId === u.id}
-                  onClick={() => removeUser(u.id)}
-                >
-                  {busyId === u.id
-                    ? <Loader2 className="h-4 w-4 md:h-3.5 md:w-3.5 animate-spin" />
-                    : <><Trash2 className="md:mr-0 mr-1.5 h-3.5 w-3.5" /><span className="md:hidden font-semibold text-xs">Delete User</span></>}
-                </Button>
-              </div>
-            </div>
-          );
-        })}
-      </div>
 
-      {filtered.length === 0 && (
-        <div className="flex flex-col items-center justify-center py-16 text-center">
-          <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-secondary">
-            <Users className="h-6 w-6 text-muted-foreground/30" />
-          </div>
-          <p className="text-sm font-semibold text-muted-foreground">
-            {search ? "No users match your search." : "No users found in database."}
-          </p>
-        </div>
-      )}
-      <AdminUserDetailsModal 
-        user={selectedUser} 
-        isOpen={!!selectedUser} 
-        onClose={() => setSelectedUser(null)} 
-      />
+                  <div className="flex flex-wrap items-center gap-2 pl-12 lg:pl-0">
+                    <Button variant="outline" size="sm" className={actionButtonClassName} onClick={() => setSelectedUser(platformUser)}>
+                      Details
+                    </Button>
+                    {!isAgent && (
+                      <Button variant="outline" size="sm" className={actionButtonClassName} disabled={isBusy} onClick={() => makeAgent(platformUser.id)}>
+                        {isBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <><UserCog className="mr-1.5 h-3.5 w-3.5" />Make agent</>}
+                      </Button>
+                    )}
+                    {isAgent && !platformUser.agentProfile?.activation_paid && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className={cn(actionButtonClassName, "text-emerald-600 hover:text-emerald-700 dark:text-emerald-400")}
+                        disabled={isBusy}
+                        onClick={() => makeAgent(platformUser.id)}
+                      >
+                        {isBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <><CheckCircle2 className="mr-1.5 h-3.5 w-3.5" />Activate store</>}
+                      </Button>
+                    )}
+                    {!platformUser.roles.includes("admin") && (
+                      <Button variant="outline" size="sm" className={actionButtonClassName} disabled={isBusy} onClick={() => makeAdmin(platformUser.id)}>
+                        {isBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <><ShieldCheck className="mr-1.5 h-3.5 w-3.5" />Make admin</>}
+                      </Button>
+                    )}
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      aria-label={`Delete ${displayName}`}
+                      title="Delete user"
+                      className="h-8 w-8 rounded-lg p-0 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                      disabled={isBusy}
+                      onClick={() => removeUser(platformUser.id)}
+                    >
+                      {isBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
+                    </Button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </AdminPanel>
+
+      <AdminUserDetailsModal user={selectedUser} isOpen={!!selectedUser} onClose={() => setSelectedUser(null)} />
     </div>
   );
 }

@@ -174,7 +174,7 @@ export function AdminUserDetailsModal({
 
   return (
     <Dialog open={isOpen} onOpenChange={(val) => !val && onClose()}>
-      <DialogContent className="sm:max-w-[600px] max-h-[90dvh] overflow-y-auto p-0 bg-background border-border rounded-2xl">
+      <DialogContent className="sm:max-w-[600px] max-h-[90dvh] overflow-y-auto p-0 bg-background border-border rounded-xl">
         <div className="bg-secondary/40 p-6 border-b border-border">
           <div className="flex justify-between items-start">
             <div>
@@ -250,7 +250,7 @@ export function AdminUserDetailsModal({
           {tab === "overview" && (
             <div className="space-y-6 animate-in fade-in slide-in-from-bottom-2 duration-300">
               {user.roles?.includes("agent") && !user.agentProfile?.activation_paid && (
-                <div className="p-5 rounded-2xl bg-amber-500/10 border border-amber-500/20 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 animate-in fade-in slide-in-from-top-2">
+                <div className="p-5 rounded-xl bg-amber-500/10 border border-amber-500/20 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 animate-in fade-in slide-in-from-top-2">
                   <div className="space-y-1">
                     <p className="text-sm font-bold text-amber-600 dark:text-amber-400">⚡ Store Activation Pending</p>
                     <p className="text-xs text-muted-foreground">This agent's store is currently inactive and requires verification/activation before it can go live.</p>
@@ -275,7 +275,7 @@ export function AdminUserDetailsModal({
                 </div>
               )}
 
-              <div className="flex items-center justify-between p-5 rounded-2xl bg-primary/5 border border-primary/10">
+              <div className="flex items-center justify-between p-5 rounded-xl bg-primary/5 border border-primary/10">
                 <div className="flex items-center gap-4">
                   <div className="h-12 w-12 rounded-full bg-primary/20 flex items-center justify-center text-primary">
                     <Wallet className="h-6 w-6" />
@@ -295,7 +295,7 @@ export function AdminUserDetailsModal({
                 {loadingTx ? (
                   <div className="py-8 flex justify-center"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>
                 ) : transactions?.length === 0 ? (
-                  <div className="py-8 text-center text-sm text-muted-foreground border border-dashed border-border rounded-2xl">No transactions found</div>
+                  <div className="py-8 text-center text-sm text-muted-foreground border border-dashed border-border rounded-xl">No transactions found</div>
                 ) : (
                   <div className="space-y-2">
                     {transactions?.slice(0, 5).map(tx => (
@@ -326,7 +326,7 @@ export function AdminUserDetailsModal({
 
           {tab === "wallet" && (
             <div className="space-y-6 animate-in fade-in slide-in-from-bottom-2 duration-300">
-              <div className="p-5 rounded-2xl border border-border bg-card space-y-4">
+              <div className="p-5 rounded-xl border border-border bg-card space-y-4">
                 <h3 className="font-semibold text-lg flex items-center gap-2"><Wallet className="h-5 w-5 text-primary" /> Adjust Wallet Balance</h3>
                 <p className="text-sm text-muted-foreground leading-relaxed">
                   Use this tool to manually credit or debit funds from this user's wallet. This will immediately affect their available balance and record a transaction in their history.
@@ -351,7 +351,7 @@ export function AdminUserDetailsModal({
                 </div>
               </div>
 
-              <div className="p-5 rounded-2xl border border-rose-500/20 bg-rose-500/5 space-y-4">
+              <div className="p-5 rounded-xl border border-rose-500/20 bg-rose-500/5 space-y-4">
                 <h3 className="font-semibold text-lg text-rose-500 flex items-center gap-2"><KeyRound className="h-5 w-5" /> Danger Zone</h3>
                 <div className="space-y-3">
                   <div>
@@ -373,7 +373,7 @@ export function AdminUserDetailsModal({
                {loadingOrders ? (
                   <div className="py-8 flex justify-center"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>
                 ) : orders?.length === 0 ? (
-                  <div className="py-8 text-center text-sm text-muted-foreground border border-dashed border-border rounded-2xl">No orders found</div>
+                  <div className="py-8 text-center text-sm text-muted-foreground border border-dashed border-border rounded-xl">No orders found</div>
                 ) : (
                   <div className="space-y-3">
                     {orders?.map(o => (

@@ -1,16 +1,83 @@
-import { useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { BellRing, Loader2 } from "lucide-react";
+import { CreditCard, Image as ImageIcon, Loader2, Megaphone, MessageSquare, Phone, Save, ShieldAlert, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
+import { AdminListSkeleton, AdminPanel, AdminSegmentedControl, adminInputClassName } from "@/components/admin/ui/AdminUi";
+
+const DEFAULT_HOME_PAGE_BACKGROUND = "/bg-ancient-1.png";
+const PRESET_HOME_PAGE_BACKGROUNDS = ["/bg-ancient-1.png", "/bg-ancient-2.png", "/bg-ancient-3.png", "none"];
+const CUSTOM_BACKGROUND_OPTION = "custom";
+const MAX_BACKGROUND_IMAGE_BYTES = 2 * 1024 * 1024;
+const MAX_BACKGROUND_VIDEO_BYTES = 10 * 1024 * 1024;
+const BACKGROUND_VIDEO_BUCKET = "store-logos";
+
+type PaymentGateway = "paystack" | "theteller";
+
+function SettingRow({
+  label,
+  description,
+  htmlFor,
+  children,
+}: {
+  label: ReactNode;
+  description?: ReactNode;
+  htmlFor?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="grid gap-2 px-5 py-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] sm:items-center sm:gap-6">
+      <div className="min-w-0">
+        <label htmlFor={htmlFor} className="block text-sm font-medium text-foreground">
+          {label}
+        </label>
+        {description && <p className="mt-0.5 text-xs text-muted-foreground">{description}</p>}
+      </div>
+      <div className="min-w-0">{children}</div>
+    </div>
+  );
+}
+
+function ToggleRow({
+  label,
+  description,
+  checked,
+  onCheckedChange,
+  isDangerous = false,
+}: {
+  label: string;
+  description: string;
+  checked: boolean;
+  onCheckedChange: (nextChecked: boolean) => void;
+  isDangerous?: boolean;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-4 px-5 py-4">
+      <div className="min-w-0">
+        <p className={cn("text-sm font-medium", isDangerous && checked ? "text-rose-600 dark:text-rose-400" : "text-foreground")}>{label}</p>
+        <p className="mt-0.5 text-xs text-muted-foreground">{description}</p>
+      </div>
+      <Switch
+        checked={checked}
+        onCheckedChange={onCheckedChange}
+        aria-label={label}
+        className={cn(isDangerous && "data-[state=checked]:bg-rose-500")}
+      />
+    </div>
+  );
+}
 
 export function AdminSettingsTab() {
   const { toast } = useToast();
-  const qc = useQueryClient();
+  const queryClient = useQueryClient();
   const { user } = useAuth();
+  const backgroundImageInputRef = useRef<HTMLInputElement>(null);
+  const backgroundVideoInputRef = useRef<HTMLInputElement>(null);
+
   const [supportPhone, setSupportPhone] = useState("");
   const [supportEmail, setSupportEmail] = useState("");
   const [whatsappLink, setWhatsappLink] = useState("");
@@ -19,402 +86,326 @@ export function AdminSettingsTab() {
   const [instagramHandle, setInstagramHandle] = useState("");
   const [allowRegistrations, setAllowRegistrations] = useState(true);
   const [maintenanceMode, setMaintenanceMode] = useState(false);
-  const [homePageBg, setHomePageBg] = useState("/bg-ancient-1.png");
-  const [homePageBgVideo, setHomePageBgVideo] = useState("");
-  const [uploadingVideo, setUploadingVideo] = useState(false);
-  const [notice, setNotice]             = useState("");
-  const [activePaymentGateway, setActivePaymentGateway] = useState("paystack");
+  const [homePageBackground, setHomePageBackground] = useState(DEFAULT_HOME_PAGE_BACKGROUND);
+  const [homePageBackgroundVideo, setHomePageBackgroundVideo] = useState("");
+  const [isUploadingVideo, setIsUploadingVideo] = useState(false);
+  const [platformNotice, setPlatformNotice] = useState("");
+  const [activePaymentGateway, setActivePaymentGateway] = useState<PaymentGateway>("paystack");
   const [paystackSecretKey, setPaystackSecretKey] = useState("");
   const [thetellerMerchantId, setThetellerMerchantId] = useState("");
   const [thetellerApiKey, setThetellerApiKey] = useState("");
   const [smsOtpEnabled, setSmsOtpEnabled] = useState(true);
   const [txtconnectApiKey, setTxtconnectApiKey] = useState("");
   const [smsSenderId, setSmsSenderId] = useState("OneGig");
+  const [isSaving, setIsSaving] = useState(false);
 
-  useQuery({
+  const { data: savedSettings, isLoading } = useQuery({
     queryKey: ["admin-site-settings"],
     queryFn: async () => {
-      const { data: rows } = await supabase.from("app_settings").select("key, value");
-      const map: Record<string, any> = {};
-      (rows ?? []).forEach((r: any) => (map[r.key] = r.value));
-      setSupportPhone(String(map.support_phone ?? ""));
-      setSupportEmail(String(map.support_email ?? ""));
-      setWhatsappLink(String(map.whatsapp_group_link ?? ""));
-      setTelegramLink(String(map.telegram_link ?? ""));
-      setTwitterHandle(String(map.twitter_handle ?? ""));
-      setInstagramHandle(String(map.instagram_handle ?? ""));
-      setAllowRegistrations(map.allow_registrations !== "false");
-      setMaintenanceMode(map.maintenance_mode === "true");
-      setHomePageBg(String(map.home_page_bg || "/bg-ancient-1.png"));
-      setHomePageBgVideo(String(map.home_page_bg_video ?? ""));
-      setNotice(String(map.popup_notice ?? ""));
-      setActivePaymentGateway(String(map.active_payment_gateway ?? "paystack"));
-      setPaystackSecretKey(String(map.paystack_secret_key ?? ""));
-      setThetellerMerchantId(String(map.theteller_merchant_id ?? ""));
-      setThetellerApiKey(String(map.theteller_api_key ?? ""));
-      setSmsOtpEnabled(map.sms_otp_enabled !== "false");
-      setTxtconnectApiKey(String(map.txtconnect_api_key ?? ""));
-      setSmsSenderId(String(map.sms_sender_id ?? "OneGig"));
-      return true;
+      const { data: settingRows, error } = await supabase.from("app_settings").select("key, value");
+      if (error) throw error;
+      const settingsByKey: Record<string, any> = {};
+      (settingRows ?? []).forEach((settingRow: any) => (settingsByKey[settingRow.key] = settingRow.value));
+      return settingsByKey;
     },
     staleTime: 60_000,
   });
 
+  // Seeding the form from query data (not inside queryFn) keeps it filled when the tab remounts from cache.
+  useEffect(() => {
+    if (!savedSettings) return;
+    setSupportPhone(String(savedSettings.support_phone ?? ""));
+    setSupportEmail(String(savedSettings.support_email ?? ""));
+    setWhatsappLink(String(savedSettings.whatsapp_group_link ?? ""));
+    setTelegramLink(String(savedSettings.telegram_link ?? ""));
+    setTwitterHandle(String(savedSettings.twitter_handle ?? ""));
+    setInstagramHandle(String(savedSettings.instagram_handle ?? ""));
+    setAllowRegistrations(savedSettings.allow_registrations !== "false");
+    setMaintenanceMode(savedSettings.maintenance_mode === "true");
+    setHomePageBackground(String(savedSettings.home_page_bg || DEFAULT_HOME_PAGE_BACKGROUND));
+    setHomePageBackgroundVideo(String(savedSettings.home_page_bg_video ?? ""));
+    setPlatformNotice(String(savedSettings.popup_notice ?? ""));
+    setActivePaymentGateway(savedSettings.active_payment_gateway === "theteller" ? "theteller" : "paystack");
+    setPaystackSecretKey(String(savedSettings.paystack_secret_key ?? ""));
+    setThetellerMerchantId(String(savedSettings.theteller_merchant_id ?? ""));
+    setThetellerApiKey(String(savedSettings.theteller_api_key ?? ""));
+    setSmsOtpEnabled(savedSettings.sms_otp_enabled !== "false");
+    setTxtconnectApiKey(String(savedSettings.txtconnect_api_key ?? ""));
+    setSmsSenderId(String(savedSettings.sms_sender_id ?? "OneGig"));
+  }, [savedSettings]);
+
   const saveSettings = async () => {
-    const rows = [
-      { key: "support_phone",       value: supportPhone },
-      { key: "support_email",       value: supportEmail },
+    setIsSaving(true);
+    const settingRowsToSave = [
+      { key: "support_phone", value: supportPhone },
+      { key: "support_email", value: supportEmail },
       { key: "whatsapp_group_link", value: whatsappLink },
-      { key: "telegram_link",       value: telegramLink },
-      { key: "twitter_handle",      value: twitterHandle },
-      { key: "instagram_handle",    value: instagramHandle },
-      { key: "popup_notice",        value: notice },
-      { key: "home_page_bg",        value: homePageBg },
-      { key: "home_page_bg_video",  value: homePageBgVideo },
+      { key: "telegram_link", value: telegramLink },
+      { key: "twitter_handle", value: twitterHandle },
+      { key: "instagram_handle", value: instagramHandle },
+      { key: "popup_notice", value: platformNotice },
+      { key: "home_page_bg", value: homePageBackground },
+      { key: "home_page_bg_video", value: homePageBackgroundVideo },
       { key: "allow_registrations", value: String(allowRegistrations) },
-      { key: "maintenance_mode",    value: String(maintenanceMode) },
+      { key: "maintenance_mode", value: String(maintenanceMode) },
       { key: "active_payment_gateway", value: activePaymentGateway },
       { key: "paystack_secret_key", value: paystackSecretKey },
       { key: "theteller_merchant_id", value: thetellerMerchantId },
       { key: "theteller_api_key", value: thetellerApiKey },
-      { key: "sms_otp_enabled",     value: String(smsOtpEnabled) },
-      { key: "txtconnect_api_key",  value: txtconnectApiKey },
-      { key: "sms_sender_id",       value: smsSenderId },
+      { key: "sms_otp_enabled", value: String(smsOtpEnabled) },
+      { key: "txtconnect_api_key", value: txtconnectApiKey },
+      { key: "sms_sender_id", value: smsSenderId },
     ];
-    const { error } = await supabase.from("app_settings").upsert(rows as any);
-    if (error) { toast({ title: "Save failed", description: error.message, variant: "destructive" }); return; }
+    const { error } = await supabase.from("app_settings").upsert(settingRowsToSave as any);
+    setIsSaving(false);
+    if (error) {
+      toast({ title: "Save failed", description: error.message, variant: "destructive" });
+      return;
+    }
     toast({ title: "System configuration updated" });
-    qc.invalidateQueries({ queryKey: ["app_settings"] });
+    queryClient.invalidateQueries({ queryKey: ["app_settings"] });
+    queryClient.invalidateQueries({ queryKey: ["admin-site-settings"] });
   };
 
+  const handleBackgroundImageSelected = (selectedFile: File | undefined) => {
+    if (!selectedFile) return;
+    if (selectedFile.size > MAX_BACKGROUND_IMAGE_BYTES) {
+      toast({ title: "File too large", description: "Please use an image or GIF under 2 MB.", variant: "destructive" });
+      return;
+    }
+    const fileReader = new FileReader();
+    fileReader.onload = () => setHomePageBackground(fileReader.result as string);
+    fileReader.readAsDataURL(selectedFile);
+  };
+
+  const handleBackgroundVideoSelected = async (selectedFile: File | undefined) => {
+    if (!selectedFile || !user) return;
+    if (selectedFile.size > MAX_BACKGROUND_VIDEO_BYTES) {
+      toast({ title: "Video too large", description: "Please use a video under 10 MB so the home page loads quickly.", variant: "destructive" });
+      return;
+    }
+
+    setIsUploadingVideo(true);
+    try {
+      const fileExtension = selectedFile.name.split(".").pop();
+      const storagePath = `${user.id}/homepage-bg-video-${Date.now()}.${fileExtension}`;
+      const { error: uploadError } = await supabase.storage
+        .from(BACKGROUND_VIDEO_BUCKET)
+        .upload(storagePath, selectedFile, { cacheControl: "3600", upsert: true });
+      if (uploadError) throw uploadError;
+
+      const {
+        data: { publicUrl },
+      } = supabase.storage.from(BACKGROUND_VIDEO_BUCKET).getPublicUrl(storagePath);
+      setHomePageBackgroundVideo(publicUrl);
+      toast({ title: "Video uploaded", description: "Save configuration to publish it." });
+    } catch (uploadFailure: any) {
+      toast({ title: "Upload failed", description: uploadFailure.message, variant: "destructive" });
+    } finally {
+      setIsUploadingVideo(false);
+    }
+  };
+
+  if (isLoading) return <AdminListSkeleton rowCount={6} />;
+
+  const isCustomBackground = !PRESET_HOME_PAGE_BACKGROUNDS.includes(homePageBackground);
+  const isBackgroundDataUrl = homePageBackground.startsWith("data:");
+  const hasBackgroundPreview = homePageBackground && homePageBackground !== "none" && homePageBackground.length > 5;
+
   return (
-    <div className="overflow-hidden rounded-[2rem] border border-border/40 bg-card shadow-soft animate-in fade-in duration-300">
-      <div className="border-b border-border/40 bg-card/50 p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h2 className="text-xl font-bold tracking-tight">Platform Configuration</h2>
-          <p className="text-sm text-muted-foreground">Adjust support channels, social links, and system controls.</p>
+    <div className="space-y-4 md:space-y-5">
+      <div className="flex flex-col gap-3 rounded-xl border border-border bg-card px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="min-w-0">
+          <p className="text-sm font-semibold text-foreground">Platform configuration</p>
+          <p className="text-xs text-muted-foreground">Changes apply to every user as soon as you save.</p>
         </div>
-        <Button className="h-11 w-full sm:w-auto rounded-xl bg-primary px-8 font-bold shadow-soft transition-all hover:scale-105 active:scale-95" onClick={saveSettings}>
-          <BellRing className="mr-2 h-4 w-4" /> Save Config
+        <Button onClick={saveSettings} disabled={isSaving} className="h-9 rounded-lg px-4 text-sm font-semibold">
+          {isSaving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
+          Save configuration
         </Button>
       </div>
 
-      <div className="p-6 md:p-8 space-y-8">
-        <div>
-          <h3 className="mb-3 text-sm font-bold text-foreground">Contact & Social Links</h3>
-          <div className="overflow-hidden rounded-[20px] border border-border/50 bg-background/30 shadow-sm transition-all focus-within:shadow-md focus-within:border-border/80">
-            <div className="group relative border-b border-border/50 p-4 transition-colors hover:bg-accent/20 focus-within:bg-accent/30 flex flex-col sm:flex-row sm:items-center gap-2">
-              <label className="sm:w-1/3 text-[11px] font-bold uppercase tracking-widest text-muted-foreground">Support Hotline</label>
-              <input value={supportPhone} onChange={(e) => setSupportPhone(e.target.value)} placeholder="+233…" className="flex-1 w-full bg-transparent text-sm font-semibold text-foreground outline-none placeholder:text-muted-foreground/40 sm:text-right" />
-            </div>
-            
-            <div className="group relative border-b border-border/50 p-4 transition-colors hover:bg-accent/20 focus-within:bg-accent/30 flex flex-col sm:flex-row sm:items-center gap-2">
-              <label className="sm:w-1/3 text-[11px] font-bold uppercase tracking-widest text-muted-foreground">Support Email</label>
-              <input value={supportEmail} onChange={(e) => setSupportEmail(e.target.value)} placeholder="help@onegig.com" className="flex-1 w-full bg-transparent text-sm font-semibold text-foreground outline-none placeholder:text-muted-foreground/40 sm:text-right" />
-            </div>
+      <div className="grid gap-4 md:gap-5 xl:grid-cols-2">
+        <AdminPanel divided bodyClassName="divide-y divide-border" title="Contact & social" description="Shown in the footer, support page and receipts." icon={Phone}>
+          <SettingRow label="Support hotline" htmlFor="setting-support-phone">
+            <input id="setting-support-phone" value={supportPhone} onChange={(changeEvent) => setSupportPhone(changeEvent.target.value)} placeholder="+233…" className={adminInputClassName} />
+          </SettingRow>
+          <SettingRow label="Support email" htmlFor="setting-support-email">
+            <input id="setting-support-email" type="email" value={supportEmail} onChange={(changeEvent) => setSupportEmail(changeEvent.target.value)} placeholder="help@onegig.com" className={adminInputClassName} />
+          </SettingRow>
+          <SettingRow label="WhatsApp group" htmlFor="setting-whatsapp">
+            <input id="setting-whatsapp" value={whatsappLink} onChange={(changeEvent) => setWhatsappLink(changeEvent.target.value)} placeholder="https://chat.whatsapp.com/…" className={adminInputClassName} />
+          </SettingRow>
+          <SettingRow label="Telegram group" htmlFor="setting-telegram">
+            <input id="setting-telegram" value={telegramLink} onChange={(changeEvent) => setTelegramLink(changeEvent.target.value)} placeholder="https://t.me/…" className={adminInputClassName} />
+          </SettingRow>
+          <SettingRow label="Twitter handle" htmlFor="setting-twitter">
+            <input id="setting-twitter" value={twitterHandle} onChange={(changeEvent) => setTwitterHandle(changeEvent.target.value)} placeholder="@onegig_app" className={adminInputClassName} />
+          </SettingRow>
+          <SettingRow label="Instagram handle" htmlFor="setting-instagram">
+            <input id="setting-instagram" value={instagramHandle} onChange={(changeEvent) => setInstagramHandle(changeEvent.target.value)} placeholder="@onegig.app" className={adminInputClassName} />
+          </SettingRow>
+        </AdminPanel>
 
-            <div className="group relative border-b border-border/50 p-4 transition-colors hover:bg-accent/20 focus-within:bg-accent/30 flex flex-col sm:flex-row sm:items-center gap-2">
-              <label className="sm:w-1/3 text-[11px] font-bold uppercase tracking-widest text-muted-foreground">WhatsApp Group</label>
-              <input value={whatsappLink} onChange={(e) => setWhatsappLink(e.target.value)} placeholder="https://chat.whatsapp.com/…" className="flex-1 w-full bg-transparent text-sm font-semibold text-foreground outline-none placeholder:text-muted-foreground/40 sm:text-right" />
-            </div>
+        <div className="space-y-4 md:space-y-5">
+          <AdminPanel divided bodyClassName="divide-y divide-border" title="System controls" description="Platform-wide switches." icon={ShieldAlert}>
+            <ToggleRow
+              label="Allow new registrations"
+              description="When off, new users cannot sign up."
+              checked={allowRegistrations}
+              onCheckedChange={setAllowRegistrations}
+            />
+            <ToggleRow
+              label="SMS OTP verification"
+              description="When off, phone number verification is skipped."
+              checked={smsOtpEnabled}
+              onCheckedChange={setSmsOtpEnabled}
+            />
+            <ToggleRow
+              label="Maintenance mode"
+              description="When on, the platform is locked for everyone except admins."
+              checked={maintenanceMode}
+              onCheckedChange={setMaintenanceMode}
+              isDangerous
+            />
+          </AdminPanel>
 
-            <div className="group relative border-b border-border/50 p-4 transition-colors hover:bg-accent/20 focus-within:bg-accent/30 flex flex-col sm:flex-row sm:items-center gap-2">
-              <label className="sm:w-1/3 text-[11px] font-bold uppercase tracking-widest text-muted-foreground">Telegram Group</label>
-              <input value={telegramLink} onChange={(e) => setTelegramLink(e.target.value)} placeholder="https://t.me/…" className="flex-1 w-full bg-transparent text-sm font-semibold text-foreground outline-none placeholder:text-muted-foreground/40 sm:text-right" />
-            </div>
-
-            <div className="group relative border-b border-border/50 p-4 transition-colors hover:bg-accent/20 focus-within:bg-accent/30 flex flex-col sm:flex-row sm:items-center gap-2">
-              <label className="sm:w-1/3 text-[11px] font-bold uppercase tracking-widest text-muted-foreground">Twitter Handle</label>
-              <input value={twitterHandle} onChange={(e) => setTwitterHandle(e.target.value)} placeholder="@onegig_app" className="flex-1 w-full bg-transparent text-sm font-semibold text-foreground outline-none placeholder:text-muted-foreground/40 sm:text-right" />
-            </div>
-
-            <div className="group relative p-4 transition-colors hover:bg-accent/20 focus-within:bg-accent/30 flex flex-col sm:flex-row sm:items-center gap-2">
-              <label className="sm:w-1/3 text-[11px] font-bold uppercase tracking-widest text-muted-foreground">Instagram Handle</label>
-              <input value={instagramHandle} onChange={(e) => setInstagramHandle(e.target.value)} placeholder="@onegig.app" className="flex-1 w-full bg-transparent text-sm font-semibold text-foreground outline-none placeholder:text-muted-foreground/40 sm:text-right" />
-            </div>
-          </div>
-        </div>
-
-        <div>
-          <h3 className="mb-3 text-sm font-bold text-foreground">Appearance & Branding</h3>
-          <div className="overflow-hidden rounded-[20px] border border-border/50 bg-background/30 shadow-sm transition-all focus-within:shadow-md focus-within:border-border/80">
-            <div className="group relative border-b border-border/50 p-4 transition-colors hover:bg-accent/20 focus-within:bg-accent/30 flex flex-col sm:flex-row sm:items-center gap-2">
-              <label className="sm:w-1/3 text-[11px] font-bold uppercase tracking-widest text-muted-foreground">Home Page Background</label>
-              <select 
-                value={["/bg-ancient-1.png", "/bg-ancient-2.png", "/bg-ancient-3.png", "none"].includes(homePageBg) ? homePageBg : "custom"} 
-                onChange={(e) => setHomePageBg(e.target.value === "custom" ? "" : e.target.value)} 
-                className="flex-1 w-full bg-transparent text-sm font-semibold text-foreground outline-none sm:text-right appearance-none"
-              >
-                <option value="/bg-ancient-1.png">Theme 1: Deep Purple Adinkra & Money</option>
-                <option value="/bg-ancient-2.png">Theme 2: Navy Blue Egyptian & Digital</option>
-                <option value="/bg-ancient-3.png">Theme 3: Slate Neon Tribal Patterns</option>
-                <option value="none">Solid Color (None)</option>
-                <option value="custom">Custom Image or Animated GIF URL</option>
-              </select>
-            </div>
-
-            {!["/bg-ancient-1.png", "/bg-ancient-2.png", "/bg-ancient-3.png", "none"].includes(homePageBg) && (
-              <div className="group relative border-b border-border/50 p-4 transition-colors hover:bg-accent/20 focus-within:bg-accent/30 flex flex-col sm:flex-row sm:items-center gap-2 bg-primary/5">
-                <label className="sm:w-1/3 text-[11px] font-bold uppercase tracking-widest text-primary">Upload or Paste GIF Link</label>
-                <div className="flex-1 flex gap-2">
-                  <input 
-                    value={homePageBg.startsWith('data:') ? 'Uploaded File Selected' : homePageBg} 
-                    onChange={(e) => setHomePageBg(e.target.value)} 
-                    placeholder="https://example.com/my-animated-background.gif"
-                    className="flex-1 w-full bg-transparent text-sm font-semibold text-foreground outline-none sm:text-right" 
-                    readOnly={homePageBg.startsWith('data:')}
-                  />
-                  <Button variant="outline" size="sm" onClick={() => document.getElementById('bg-upload')?.click()}>
-                    Upload GIF
-                  </Button>
-                  <input 
-                    id="bg-upload" 
-                    type="file" 
-                    accept="image/gif,image/jpeg,image/png,image/webp" 
-                    className="hidden" 
-                    onChange={(e) => {
-                      const file = e.target.files?.[0];
-                      if (!file) return;
-                      if (file.size > 2 * 1024 * 1024) {
-                        alert("File too large. Please use a GIF under 2MB.");
-                        return;
-                      }
-                      const reader = new FileReader();
-                      reader.onload = () => setHomePageBg(reader.result as string);
-                      reader.readAsDataURL(file);
-                    }}
-                  />
-                </div>
-              </div>
-            )}
-            
-            {homePageBg && homePageBg !== "none" && homePageBg.length > 5 && (
-              <div className="p-4 bg-secondary/10 flex justify-center">
-                <img src={homePageBg} alt="Background Preview" className="h-32 w-auto object-cover rounded-xl border border-border/50 shadow-sm opacity-80" />
-              </div>
-            )}
-
-            <div className="group relative border-b border-border/50 p-4 transition-colors hover:bg-accent/20 focus-within:bg-accent/30 flex flex-col sm:flex-row sm:items-center gap-2 bg-primary/5">
-              <label className="sm:w-1/3 text-[11px] font-bold uppercase tracking-widest text-primary">Home Page Background Video</label>
-              <div className="flex-1 flex gap-2">
-                <input 
-                  value={homePageBgVideo} 
-                  onChange={(e) => setHomePageBgVideo(e.target.value)} 
-                  placeholder="https://example.com/background.mp4"
-                  className="flex-1 w-full bg-transparent text-sm font-semibold text-foreground outline-none sm:text-right" 
-                />
-                <Button 
-                  variant="outline" 
-                  size="sm" 
-                  disabled={uploadingVideo}
-                  onClick={() => document.getElementById('video-upload')?.click()}
-                >
-                  {uploadingVideo ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" /> : null}
-                  Upload Video
-                </Button>
-                <input 
-                  id="video-upload" 
-                  type="file" 
-                  accept="video/mp4,video/webm" 
-                  className="hidden" 
-                  onChange={async (e) => {
-                    const file = e.target.files?.[0];
-                    if (!file || !user) return;
-                    
-                    if (file.size > 10 * 1024 * 1024) {
-                      alert("Video file too large. Please use a video under 10MB for optimal loading speed.");
-                      return;
-                    }
-                    
-                    setUploadingVideo(true);
-                    try {
-                      const fileExt = file.name.split('.').pop();
-                      const filePath = `${user.id}/homepage-bg-video-${Date.now()}.${fileExt}`;
-                      
-                      const { error } = await supabase.storage
-                        .from('store-logos')
-                        .upload(filePath, file, { cacheControl: '3600', upsert: true });
-                        
-                      if (error) throw error;
-                      
-                      const { data: { publicUrl } } = supabase.storage
-                        .from('store-logos')
-                        .getPublicUrl(filePath);
-                        
-                      setHomePageBgVideo(publicUrl);
-                      toast({ title: "Video uploaded successfully!" });
-                    } catch (err: any) {
-                      toast({ title: "Upload failed", description: err.message, variant: "destructive" });
-                    } finally {
-                      setUploadingVideo(false);
-                    }
-                  }}
-                />
-              </div>
-            </div>
-
-            {homePageBgVideo && (
-              <div className="p-5 bg-secondary/15 flex flex-col items-center gap-3 border-t border-border/30">
-                <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Background Video Preview & Controls</p>
-                <video 
-                  src={homePageBgVideo} 
-                  controls 
-                  preload="metadata"
-                  className="h-44 w-auto object-cover rounded-2xl border border-border/50 shadow-lg" 
-                />
-                <button 
-                  type="button" 
-                  onClick={() => setHomePageBgVideo("")}
-                  className="text-xs font-bold text-rose-500 hover:text-rose-600 transition-colors"
-                >
-                  Remove Video
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
-
-        <div>
-          <h3 className="mb-3 text-sm font-bold text-foreground">Payment Gateways</h3>
-          <div className="overflow-hidden rounded-[20px] border border-border/50 bg-background/30 shadow-sm transition-all focus-within:shadow-md focus-within:border-border/80">
-            <div className="group relative border-b border-border/50 p-4 transition-colors hover:bg-accent/20 focus-within:bg-accent/30 flex flex-col sm:flex-row sm:items-center gap-2">
-              <label className="sm:w-1/3 text-[11px] font-bold uppercase tracking-widest text-muted-foreground">Active Payment Gateway</label>
-              <select 
-                value={activePaymentGateway} 
-                onChange={(e) => setActivePaymentGateway(e.target.value)} 
-                className="flex-1 w-full bg-transparent text-sm font-semibold text-foreground outline-none sm:text-right appearance-none cursor-pointer"
-              >
-                <option value="paystack">Paystack</option>
-                <option value="theteller">theTeller</option>
-              </select>
-            </div>
-
+          <AdminPanel divided bodyClassName="divide-y divide-border" title="Payment gateway" description="Which provider takes customer payments." icon={CreditCard}>
+            <SettingRow label="Active gateway">
+              <AdminSegmentedControl
+                ariaLabel="Active payment gateway"
+                value={activePaymentGateway}
+                onChange={setActivePaymentGateway}
+                options={[
+                  { value: "paystack", label: "Paystack" },
+                  { value: "theteller", label: "theTeller" },
+                ]}
+              />
+            </SettingRow>
             {activePaymentGateway === "paystack" ? (
-              <div className="group relative p-4 transition-colors hover:bg-accent/20 focus-within:bg-accent/30 flex flex-col sm:flex-row sm:items-center gap-2">
-                <label className="sm:w-1/3 text-[11px] font-bold uppercase tracking-widest text-muted-foreground">Paystack Secret Key</label>
-                <input 
-                  type="password" 
-                  value={paystackSecretKey} 
-                  onChange={(e) => setPaystackSecretKey(e.target.value)} 
-                  placeholder="sk_live_..." 
-                  className="flex-1 w-full bg-transparent text-sm font-semibold text-foreground outline-none placeholder:text-muted-foreground/40 sm:text-right" 
-                />
-              </div>
+              <SettingRow label="Paystack secret key" htmlFor="setting-paystack-key">
+                <input id="setting-paystack-key" type="password" autoComplete="off" value={paystackSecretKey} onChange={(changeEvent) => setPaystackSecretKey(changeEvent.target.value)} placeholder="sk_live_…" className={adminInputClassName} />
+              </SettingRow>
             ) : (
               <>
-                <div className="group relative border-b border-border/50 p-4 transition-colors hover:bg-accent/20 focus-within:bg-accent/30 flex flex-col sm:flex-row sm:items-center gap-2">
-                  <label className="sm:w-1/3 text-[11px] font-bold uppercase tracking-widest text-muted-foreground">theTeller Merchant ID</label>
-                  <input 
-                    type="text" 
-                    value={thetellerMerchantId} 
-                    onChange={(e) => setThetellerMerchantId(e.target.value)} 
-                    placeholder="e.g. merchant_id" 
-                    className="flex-1 w-full bg-transparent text-sm font-semibold text-foreground outline-none placeholder:text-muted-foreground/40 sm:text-right" 
-                  />
-                </div>
-                <div className="group relative p-4 transition-colors hover:bg-accent/20 focus-within:bg-accent/30 flex flex-col sm:flex-row sm:items-center gap-2">
-                  <label className="sm:w-1/3 text-[11px] font-bold uppercase tracking-widest text-muted-foreground">theTeller API Key</label>
-                  <input 
-                    type="password" 
-                    value={thetellerApiKey} 
-                    onChange={(e) => setThetellerApiKey(e.target.value)} 
-                    placeholder="API Key" 
-                    className="flex-1 w-full bg-transparent text-sm font-semibold text-foreground outline-none placeholder:text-muted-foreground/40 sm:text-right" 
-                  />
-                </div>
+                <SettingRow label="theTeller merchant ID" htmlFor="setting-theteller-merchant">
+                  <input id="setting-theteller-merchant" value={thetellerMerchantId} onChange={(changeEvent) => setThetellerMerchantId(changeEvent.target.value)} placeholder="merchant_id" className={adminInputClassName} />
+                </SettingRow>
+                <SettingRow label="theTeller API key" htmlFor="setting-theteller-key">
+                  <input id="setting-theteller-key" type="password" autoComplete="off" value={thetellerApiKey} onChange={(changeEvent) => setThetellerApiKey(changeEvent.target.value)} placeholder="API key" className={adminInputClassName} />
+                </SettingRow>
               </>
             )}
-          </div>
+          </AdminPanel>
+
+          <AdminPanel divided bodyClassName="divide-y divide-border" title="SMS gateway" description="TXTConnect credentials for OTP and broadcasts." icon={MessageSquare}>
+            <SettingRow label="TXTConnect API key" htmlFor="setting-txtconnect-key">
+              <input id="setting-txtconnect-key" type="password" autoComplete="off" value={txtconnectApiKey} onChange={(changeEvent) => setTxtconnectApiKey(changeEvent.target.value)} placeholder="Enter API key" className={adminInputClassName} />
+            </SettingRow>
+            <SettingRow label="Sender ID" description="Up to 11 characters." htmlFor="setting-sms-sender">
+              <input id="setting-sms-sender" value={smsSenderId} onChange={(changeEvent) => setSmsSenderId(changeEvent.target.value)} placeholder="OneGig" className={adminInputClassName} />
+            </SettingRow>
+          </AdminPanel>
         </div>
 
-        <div>
-          <h3 className="mb-3 text-sm font-bold text-foreground">System Controls</h3>
-          <div className="overflow-hidden rounded-[20px] border border-border/50 bg-background/30 shadow-sm">
-            <div className="group relative border-b border-border/50 p-4 transition-colors hover:bg-accent/20 flex items-center justify-between gap-4">
-              <div>
-                <label className="block text-[11px] font-bold uppercase tracking-widest text-muted-foreground">Allow New Registrations</label>
-                <p className="text-xs text-muted-foreground/80 mt-1">If disabled, new users cannot sign up.</p>
-              </div>
-              <button 
-                type="button" 
-                onClick={() => setAllowRegistrations(!allowRegistrations)} 
-                className={cn("relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors", allowRegistrations ? "bg-emerald-500" : "bg-muted")}
-              >
-                <span className={cn("inline-block h-4 w-4 transform rounded-full bg-white shadow-sm transition-transform", allowRegistrations ? "translate-x-6" : "translate-x-1")} />
-              </button>
-            </div>
+        <AdminPanel divided bodyClassName="divide-y divide-border" title="Home page appearance" description="Background image or video behind the landing page." icon={ImageIcon}>
+          <SettingRow label="Background" htmlFor="setting-home-background">
+            <select
+              id="setting-home-background"
+              value={isCustomBackground ? CUSTOM_BACKGROUND_OPTION : homePageBackground}
+              onChange={(changeEvent) =>
+                setHomePageBackground(changeEvent.target.value === CUSTOM_BACKGROUND_OPTION ? "" : changeEvent.target.value)
+              }
+              className={adminInputClassName}
+            >
+              <option value="/bg-ancient-1.png">Theme 1 · Deep purple Adinkra</option>
+              <option value="/bg-ancient-2.png">Theme 2 · Navy Egyptian digital</option>
+              <option value="/bg-ancient-3.png">Theme 3 · Slate neon tribal</option>
+              <option value="none">Solid colour</option>
+              <option value={CUSTOM_BACKGROUND_OPTION}>Custom image or GIF</option>
+            </select>
+          </SettingRow>
 
-            <div className="group relative border-b border-border/50 p-4 transition-colors hover:bg-accent/20 flex items-center justify-between gap-4">
-              <div>
-                <label className="block text-[11px] font-bold uppercase tracking-widest text-muted-foreground">Enable SMS OTP Verification</label>
-                <p className="text-xs text-muted-foreground/80 mt-1">If disabled, phone number verification OTP is bypassed.</p>
+          {isCustomBackground && (
+            <SettingRow label="Custom image" description="Paste a link or upload a file under 2 MB." htmlFor="setting-custom-background">
+              <div className="flex gap-2">
+                <input
+                  id="setting-custom-background"
+                  value={isBackgroundDataUrl ? "Uploaded file selected" : homePageBackground}
+                  onChange={(changeEvent) => setHomePageBackground(changeEvent.target.value)}
+                  readOnly={isBackgroundDataUrl}
+                  placeholder="https://example.com/background.gif"
+                  className={adminInputClassName}
+                />
+                <Button type="button" variant="outline" size="sm" className="h-9 shrink-0 rounded-lg" onClick={() => backgroundImageInputRef.current?.click()}>
+                  <Upload className="mr-1.5 h-3.5 w-3.5" />Upload
+                </Button>
+                <input
+                  ref={backgroundImageInputRef}
+                  type="file"
+                  accept="image/gif,image/jpeg,image/png,image/webp"
+                  className="hidden"
+                  onChange={(changeEvent) => handleBackgroundImageSelected(changeEvent.target.files?.[0])}
+                />
               </div>
-              <button 
-                type="button" 
-                onClick={() => setSmsOtpEnabled(!smsOtpEnabled)} 
-                className={cn("relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors", smsOtpEnabled ? "bg-emerald-500" : "bg-muted")}
-              >
-                <span className={cn("inline-block h-4 w-4 transform rounded-full bg-white shadow-sm transition-transform", smsOtpEnabled ? "translate-x-6" : "translate-x-1")} />
-              </button>
-            </div>
+            </SettingRow>
+          )}
 
-            <div className="group relative p-4 transition-colors hover:bg-accent/20 flex items-center justify-between gap-4">
-              <div>
-                <label className="block text-[11px] font-bold uppercase tracking-widest text-rose-500">Maintenance Mode</label>
-                <p className="text-xs text-muted-foreground/80 mt-1">If enabled, the platform is locked for everyone except Admins.</p>
-              </div>
-              <button 
-                type="button" 
-                onClick={() => setMaintenanceMode(!maintenanceMode)} 
-                className={cn("relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors", maintenanceMode ? "bg-rose-500" : "bg-muted")}
-              >
-                <span className={cn("inline-block h-4 w-4 transform rounded-full bg-white shadow-sm transition-transform", maintenanceMode ? "translate-x-6" : "translate-x-1")} />
-              </button>
+          {hasBackgroundPreview && (
+            <div className="flex justify-center bg-secondary/40 px-5 py-4">
+              <img src={homePageBackground} alt="Background preview" className="h-32 w-auto rounded-lg border border-border object-cover" />
             </div>
-          </div>
-        </div>
+          )}
 
-        <div>
-          <h3 className="mb-3 text-sm font-bold text-foreground">SMS Gateway Configuration</h3>
-          <div className="overflow-hidden rounded-[20px] border border-border/50 bg-background/30 shadow-sm transition-all focus-within:shadow-md focus-within:border-border/80">
-            <div className="group relative border-b border-border/50 p-4 transition-colors hover:bg-accent/20 focus-within:bg-accent/30 flex flex-col sm:flex-row sm:items-center gap-2">
-              <label className="sm:w-1/3 text-[11px] font-bold uppercase tracking-widest text-muted-foreground">TXTConnect API Key</label>
-              <input 
-                type="password" 
-                value={txtconnectApiKey} 
-                onChange={(e) => setTxtconnectApiKey(e.target.value)} 
-                placeholder="Enter API key" 
-                className="flex-1 w-full bg-transparent text-sm font-semibold text-foreground outline-none placeholder:text-muted-foreground/40 sm:text-right" 
+          <SettingRow label="Background video" description="MP4 or WebM under 10 MB. Plays over the image." htmlFor="setting-background-video">
+            <div className="flex gap-2">
+              <input
+                id="setting-background-video"
+                value={homePageBackgroundVideo}
+                onChange={(changeEvent) => setHomePageBackgroundVideo(changeEvent.target.value)}
+                placeholder="https://example.com/background.mp4"
+                className={adminInputClassName}
+              />
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={isUploadingVideo}
+                className="h-9 shrink-0 rounded-lg"
+                onClick={() => backgroundVideoInputRef.current?.click()}
+              >
+                {isUploadingVideo ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Upload className="mr-1.5 h-3.5 w-3.5" />}
+                Upload
+              </Button>
+              <input
+                ref={backgroundVideoInputRef}
+                type="file"
+                accept="video/mp4,video/webm"
+                className="hidden"
+                onChange={(changeEvent) => handleBackgroundVideoSelected(changeEvent.target.files?.[0])}
               />
             </div>
-            <div className="group relative p-4 transition-colors hover:bg-accent/20 focus-within:bg-accent/30 flex flex-col sm:flex-row sm:items-center gap-2">
-              <label className="sm:w-1/3 text-[11px] font-bold uppercase tracking-widest text-muted-foreground">SMS Sender ID</label>
-              <input 
-                type="text" 
-                value={smsSenderId} 
-                onChange={(e) => setSmsSenderId(e.target.value)} 
-                placeholder="OneGig" 
-                className="flex-1 w-full bg-transparent text-sm font-semibold text-foreground outline-none placeholder:text-muted-foreground/40 sm:text-right" 
-              />
-            </div>
-          </div>
-        </div>
+          </SettingRow>
 
-        <div>
-          <h3 className="mb-3 text-sm font-bold text-foreground">Global Platform Notice</h3>
-          <div className="overflow-hidden rounded-[20px] border border-border/50 bg-background/30 shadow-sm transition-all focus-within:shadow-md focus-within:border-border/80">
-            <div className="group relative p-4 transition-colors hover:bg-accent/20 focus-within:bg-accent/30">
-              <label className="mb-2 block text-[11px] font-bold uppercase tracking-widest text-muted-foreground">Platform-Wide Notice Text</label>
-              <textarea
-                value={notice}
-                onChange={(e) => setNotice(e.target.value)}
-                placeholder="Important update or promotional notice for all users…"
-                className="min-h-[100px] w-full resize-none bg-transparent text-sm font-medium outline-none placeholder:text-muted-foreground/40"
-              />
+          {homePageBackgroundVideo && (
+            <div className="flex flex-col items-center gap-3 bg-secondary/40 px-5 py-4">
+              <video src={homePageBackgroundVideo} controls preload="metadata" className="h-44 w-auto rounded-lg border border-border object-cover" />
+              <Button type="button" variant="ghost" size="sm" onClick={() => setHomePageBackgroundVideo("")} className="h-8 text-xs text-rose-600 hover:bg-rose-500/10 hover:text-rose-700 dark:text-rose-400">
+                Remove video
+              </Button>
             </div>
-          </div>
-        </div>
+          )}
+        </AdminPanel>
 
+        <AdminPanel bodyClassName="px-5 pb-5" title="Platform notice" description="Pop-up shown to every user. Leave empty to hide it." icon={Megaphone}>
+          <textarea
+            value={platformNotice}
+            onChange={(changeEvent) => setPlatformNotice(changeEvent.target.value)}
+            placeholder="Important update or promotional notice for all users…"
+            aria-label="Platform notice text"
+            className={cn(adminInputClassName, "h-auto min-h-[140px] resize-y py-2.5")}
+          />
+        </AdminPanel>
       </div>
     </div>
   );

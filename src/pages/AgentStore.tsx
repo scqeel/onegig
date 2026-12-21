@@ -15,13 +15,12 @@ import { DraggableWidget } from "@/components/agent/DraggableWidget";
 import { AgentLogin } from "@/components/agent/AgentLogin";
 import { CustomerWallet } from "@/components/store/CustomerWallet";
 import { StorefrontNotificationsModal } from "@/components/store/StorefrontNotificationsModal";
-import { StoreHeader, StorePromoBanner } from "@/components/store/StoreHeader";
+import { StoreHeader, StoreHero, StorePromoBanner } from "@/components/store/StoreHeader";
 import { StoreInfoPanel } from "@/components/store/StoreInfoPanel";
 import { StorePaymentStatus } from "@/components/store/StorePaymentStatus";
 import { CheckoutDialog } from "@/components/store/CheckoutDialog";
 import { RewardsDialog } from "@/components/store/RewardsDialog";
 import { StoreAssistant } from "@/components/store/StoreAssistant";
-import { StatusRibbon } from "@/components/shared/StatusRibbon";
 import { PillTab, PillTabs } from "@/components/shared/PillTabs";
 import { LoadingScreen } from "@/components/ui/LoadingScreen";
 import { formatGHS } from "@/lib/format";
@@ -46,9 +45,9 @@ const CATEGORY_TABS: PillTab<CategoryFilter>[] = [
 ];
 
 const STORE_NETWORKS = [
-  { id: "mtn", name: "MTN", active: "border-[#e6b800] bg-[#ffcc00] text-black", codes: ["mtn"] },
-  { id: "atigo", name: "AT", active: "border-[#380b6b] bg-[#4a148c] text-white", codes: ["atigo", "at", "airteltigo"] },
-  { id: "telecel", name: "Telecel", active: "border-[#b30000] bg-[#cc0000] text-white", codes: ["telecel"] },
+  { id: "mtn", name: "MTN", active: "border-[#e6b800] bg-[#ffcc00] text-black", dot: "bg-[#ffcc00] ring-1 ring-black/10", codes: ["mtn"] },
+  { id: "atigo", name: "AirtelTigo", active: "border-[#380b6b] bg-[#4a148c] text-white", dot: "bg-[#4a148c] ring-1 ring-white/30", codes: ["atigo", "at", "airteltigo"] },
+  { id: "telecel", name: "Telecel", active: "border-[#b30000] bg-[#cc0000] text-white", dot: "bg-[#cc0000] ring-1 ring-white/30", codes: ["telecel"] },
 ];
 
 const STORE_COLUMNS =
@@ -56,8 +55,20 @@ const STORE_COLUMNS =
 // Not in the generated database types, so these may not exist on every database yet.
 const STORE_OPTIONAL_COLUMNS = "enable_loyalty_rewards, enable_ai_assistant";
 
-const RIBBON_ACTION =
-  "flex items-center gap-2 rounded-xl border border-border/60 bg-background/80 px-3.5 py-2 text-xs font-semibold text-muted-foreground shadow-sm transition-all hover:text-foreground active:scale-95";
+const HERO_ACTION =
+  "flex h-9 items-center gap-2 rounded-lg border border-border bg-background/80 px-3 text-xs font-semibold text-foreground backdrop-blur transition-colors hover:bg-accent";
+
+function StepHeading({ stepNumber, title, hint }: { stepNumber: number; title: string; hint?: string }) {
+  return (
+    <div className="flex items-baseline justify-between gap-3">
+      <h2 className="flex items-center gap-2.5 font-display text-lg font-bold text-foreground">
+        <span className="flex h-6 w-6 items-center justify-center rounded-full bg-primary text-xs font-bold text-primary-foreground">{stepNumber}</span>
+        {title}
+      </h2>
+      {hint && <span className="text-xs text-muted-foreground">{hint}</span>}
+    </div>
+  );
+}
 
 export default function AgentStorePage({ customDomainSlug }: { customDomainSlug?: string }) {
   const { slug: routeSlug } = useParams<{ slug: string }>();
@@ -826,96 +837,100 @@ export default function AgentStorePage({ customDomainSlug }: { customDomainSlug?
     />
   );
 
+  const heroActionButtons = (
+    <>
+      {agent.support_whatsapp && (
+        <button type="button" onClick={() => window.open(agent.support_whatsapp, "_blank")} className={HERO_ACTION}>
+          <MessageCircle className="h-4 w-4" /> Support
+        </button>
+      )}
+      {rewardsEnabled && (
+        <button type="button" onClick={() => setLoyaltyOpen(true)} className={HERO_ACTION}>
+          <Trophy className="h-4 w-4 text-amber-500" /> Rewards
+        </button>
+      )}
+      {isOwner && !customDomainSlug && (
+        <button type="button" onClick={() => nav("/agent")} className={HERO_ACTION}>
+          <Settings className="h-4 w-4" /> Manage store
+        </button>
+      )}
+    </>
+  );
+
+  const accountControl = profile ? (
+    <div className="flex items-center gap-2 rounded-lg border border-border bg-background/80 py-1 pl-3 pr-1 backdrop-blur">
+      <span className="text-xs font-medium text-muted-foreground">{isOwner ? "Agent wallet" : "Store balance"}</span>
+      <CustomerWallet userId={profile.id} agentSlug={agent.store_slug} onBalanceChange={setWalletBalance} />
+    </div>
+  ) : (
+    <button type="button" onClick={() => nav(`/store-auth/${slug}`)} className={HERO_ACTION}>
+      <Wallet className="h-4 w-4" /> Sign in to see your balance
+    </button>
+  );
+
   return (
     <div className="relative min-h-dvh bg-background pb-24 text-foreground">
       {agent.store_promo_banner && (
         <StorePromoBanner text={agent.store_promo_banner} bannerStyle={agent.store_promo_banner_style} />
       )}
 
-      <div className="mx-auto max-w-6xl space-y-4 px-3 py-4 md:space-y-5 md:px-6 md:py-5">
-        <StoreHeader
+      <StoreHeader
+        name={agent.store_name}
+        logoUrl={agent.store_logo_url}
+        onNotifications={() => setNotificationsOpen(true)}
+        onShare={handleShareStore}
+      />
+
+      <div className="mx-auto max-w-6xl space-y-5 px-4 py-5 md:space-y-6 md:px-6 md:py-6">
+        <StoreHero
           name={agent.store_name}
           tagline={agent.store_tagline}
           logoUrl={agent.store_logo_url}
-          onNotifications={() => setNotificationsOpen(true)}
-          onShare={handleShareStore}
+          accountSlot={accountControl}
+          actions={heroActionButtons}
         />
 
-        <StatusRibbon
-          icon={<Zap className="h-5 w-5" />}
-          title="Live Store"
-          subtitle={<span>Pay with MoMo. Your bundle is delivered automatically.</span>}
-          actions={
-            <>
-              {profile ? (
-                <div className="flex items-center gap-2">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-                    {isOwner ? "Agent Wallet" : "Store Balance"}
-                  </span>
-                  <CustomerWallet userId={profile.id} agentSlug={agent.store_slug} onBalanceChange={setWalletBalance} />
-                </div>
-              ) : (
-                <button type="button" onClick={() => nav(`/store-auth/${slug}`)} className={RIBBON_ACTION}>
-                  <Wallet className="h-3.5 w-3.5" /> Login & View Balance
-                </button>
-              )}
-              {agent.support_whatsapp && (
-                <button type="button" onClick={() => window.open(agent.support_whatsapp, "_blank")} className={RIBBON_ACTION}>
-                  <MessageCircle className="h-3.5 w-3.5" /> Support
-                </button>
-              )}
-              {rewardsEnabled && (
-                <button type="button" onClick={() => setLoyaltyOpen(true)} className={RIBBON_ACTION}>
-                  <Trophy className="h-3.5 w-3.5 text-amber-500" /> Rewards
-                </button>
-              )}
-              {isOwner && !customDomainSlug && (
-                <button type="button" onClick={() => nav("/agent")} className={RIBBON_ACTION}>
-                  <Settings className="h-3.5 w-3.5" /> Manage store
-                </button>
-              )}
-            </>
-          }
-        />
-
-        <div className="sticky top-2 z-20">
+        <div className="sticky top-[72px] z-20">
           <PillTabs
             tabs={STORE_TABS}
             value={activeTab}
             onChange={setActiveTab}
             stretch
-            className="bg-card shadow-soft"
-            tabClassName="py-2"
+            className="border-border bg-card/95 backdrop-blur"
+            tabClassName="py-2 text-sm"
           />
         </div>
 
-        <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_320px] xl:gap-5">
-          <main className={cn("min-w-0 space-y-5 animate-in fade-in duration-300", activeTab === "store" && "lg:col-span-2")}>
+        <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_320px] xl:gap-6">
+          <main className={cn("min-w-0 space-y-6", activeTab === "store" && "lg:col-span-2")}>
             {activeTab === "orders" && (
               <>
                 <section className="space-y-3">
-                  <h2 className="text-lg font-bold text-foreground">Choose Network</h2>
-                  <div className="flex gap-2.5">
-                    {STORE_NETWORKS.map((net) => {
-                      const isActive = net.codes.includes(String(selectedNetwork?.code ?? "").toLowerCase());
+                  <StepHeading stepNumber={1} title="Choose your network" />
+                  <div className="grid grid-cols-3 gap-2.5">
+                    {STORE_NETWORKS.map((storeNetwork) => {
+                      const isActive = storeNetwork.codes.includes(String(selectedNetwork?.code ?? "").toLowerCase());
                       return (
                         <button
-                          key={net.id}
+                          key={storeNetwork.id}
                           type="button"
                           aria-pressed={isActive}
                           onClick={() => {
-                            const match = networks.find((n) => net.codes.includes(String(n.code ?? "").toLowerCase()));
-                            if (match) {
-                              setSelectedNetwork(match);
+                            const matchingNetwork = networks.find((networkRow) =>
+                              storeNetwork.codes.includes(String(networkRow.code ?? "").toLowerCase()),
+                            );
+                            if (matchingNetwork) {
+                              setSelectedNetwork(matchingNetwork);
                               setSelectedBundle(null);
                             }
                           }}
                           className={cn(
-                            "flex flex-1 items-center justify-center rounded-xl border py-3 text-sm font-bold shadow-soft transition-all active:scale-95",
-                            isActive ? net.active : "border-border bg-card text-foreground hover:border-primary/40",
+                            "flex flex-col items-center justify-center gap-1 rounded-xl border px-2 py-3.5 text-sm font-bold transition-colors md:py-4",
+                            isActive ? storeNetwork.active : "border-border bg-card text-foreground hover:border-primary/40 hover:bg-accent",
                           )}
                         >
-                          {net.name}
+                          <span className={cn("h-2.5 w-2.5 rounded-full", isActive ? "bg-current opacity-50" : storeNetwork.dot)} />
+                          {storeNetwork.name}
                         </button>
                       );
                     })}
@@ -923,52 +938,50 @@ export default function AgentStorePage({ customDomainSlug }: { customDomainSlug?
                 </section>
 
                 {selectedNetwork && (
-                  <section className="space-y-3 animate-in fade-in duration-300">
-                    <h2 className="text-lg font-bold text-foreground">Select Bundle</h2>
+                  <section className="space-y-3">
+                    <StepHeading
+                      stepNumber={2}
+                      title="Pick a bundle"
+                      hint={bundles.length > 0 ? `${visibleBundles.length} ${selectedNetwork.name} bundles` : undefined}
+                    />
 
                     {loadingBundles ? (
                       <div className="flex items-center justify-center py-12">
                         <Loader2 className="h-7 w-7 animate-spin text-muted-foreground" />
                       </div>
                     ) : bundles.length === 0 ? (
-                      <div className="rounded-2xl border border-dashed border-border bg-card py-10 text-center text-xs text-muted-foreground">
-                        No active bundles available.
+                      <div className="rounded-xl border border-dashed border-border bg-card py-10 text-center text-sm text-muted-foreground">
+                        No bundles available for this network right now.
                       </div>
                     ) : (
                       <>
                         {isMtnSelected ? (
                           mtnSplit.instant.length > 0 && (
-                            <div className="grid max-w-md grid-cols-2 gap-2 rounded-2xl border border-border bg-secondary/50 p-1.5">
+                            <div className="grid max-w-md grid-cols-2 gap-1 rounded-xl border border-border bg-card p-1">
                               <button
                                 type="button"
                                 onClick={() => setMtnTier("regular")}
                                 className={cn(
-                                  "flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition-all",
-                                  mtnTier === "regular"
-                                    ? "bg-[#ffcc00] text-black shadow-soft"
-                                    : "text-muted-foreground hover:text-foreground",
+                                  "flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold transition-colors",
+                                  mtnTier === "regular" ? "bg-[#ffcc00] text-black" : "text-muted-foreground hover:text-foreground",
                                 )}
                               >
                                 <span>MTN Non-Expiry</span>
-                                <span className="rounded-full bg-black/10 px-1.5 py-0.5 text-[10px] tabular-nums">
-                                  {mtnSplit.regular.length}
-                                </span>
+                                <span className="rounded-full bg-black/10 px-1.5 py-0.5 text-[10px] tabular-nums">{mtnSplit.regular.length}</span>
                               </button>
                               <button
                                 type="button"
                                 onClick={() => setMtnTier("instant")}
                                 className={cn(
-                                  "flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition-all",
+                                  "flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold transition-colors",
                                   mtnTier === "instant"
-                                    ? "bg-amber-950 text-[#ffcc00] shadow-soft ring-1 ring-[#ffcc00]/40 dark:bg-[#ffcc00] dark:text-amber-950"
+                                    ? "bg-amber-950 text-[#ffcc00] ring-1 ring-[#ffcc00]/40 dark:bg-[#ffcc00] dark:text-amber-950"
                                     : "text-muted-foreground hover:text-foreground",
                                 )}
                               >
                                 <Zap className="h-3.5 w-3.5 fill-current" />
                                 <span>MTN Instant</span>
-                                <span className="rounded-full bg-current/15 px-1.5 py-0.5 text-[10px] tabular-nums">
-                                  {mtnSplit.instant.length}
-                                </span>
+                                <span className="rounded-full bg-current/15 px-1.5 py-0.5 text-[10px] tabular-nums">{mtnSplit.instant.length}</span>
                               </button>
                             </div>
                           )
@@ -978,40 +991,40 @@ export default function AgentStorePage({ customDomainSlug }: { customDomainSlug?
                             value={categoryFilter}
                             onChange={setCategoryFilter}
                             stretch
-                            className="max-w-sm"
+                            className="max-w-sm bg-card"
                             tabClassName="py-1.5"
                           />
                         )}
 
                         {visibleBundles.length === 0 ? (
-                          <div className="rounded-2xl border border-dashed border-border bg-card py-10 text-center text-xs text-muted-foreground">
-                            No bundles match the selected category.
+                          <div className="rounded-xl border border-dashed border-border bg-card py-10 text-center text-sm text-muted-foreground">
+                            No bundles in this category.
                           </div>
                         ) : (
                           <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 xl:grid-cols-4">
-                            {visibleBundles.map((b, idx) => {
-                              const sellPrice = priceFor(b);
-                              const instant = isMtnInstantBundle(selectedNetwork.code, b.size_label);
+                            {visibleBundles.map((bundleRow, bundleIndex) => {
+                              const bundleSellPrice = priceFor(bundleRow);
+                              const isInstantBundle = isMtnInstantBundle(selectedNetwork.code, bundleRow.size_label);
                               return (
                                 <BundleCard
-                                  key={b.id}
+                                  key={bundleRow.id}
                                   networkCode={selectedNetwork.code}
                                   networkName={selectedNetwork.name}
-                                  sizeLabel={b.size_label}
-                                  sizeMb={b.size_mb}
-                                  price={formatGHS(sellPrice)}
-                                  numericPrice={sellPrice}
-                                  variant={instant ? "instant" : "standard"}
-                                  active={selectedBundle?.id === b.id}
+                                  sizeLabel={bundleRow.size_label}
+                                  sizeMb={bundleRow.size_mb}
+                                  price={formatGHS(bundleSellPrice)}
+                                  numericPrice={bundleSellPrice}
+                                  variant={isInstantBundle ? "instant" : "standard"}
+                                  active={selectedBundle?.id === bundleRow.id}
                                   badge={
-                                    idx === 1 || idx === 4
+                                    bundleIndex === 1 || bundleIndex === 4
                                       ? "popular"
-                                      : idx === visibleBundles.length - 1 && visibleBundles.length > 2
+                                      : bundleIndex === visibleBundles.length - 1 && visibleBundles.length > 2
                                         ? "best"
                                         : undefined
                                   }
                                   onClick={() => {
-                                    setSelectedBundle(b);
+                                    setSelectedBundle(bundleRow);
                                     setCheckoutOpen(true);
                                   }}
                                 />
@@ -1027,34 +1040,35 @@ export default function AgentStorePage({ customDomainSlug }: { customDomainSlug?
             )}
 
             {activeTab === "trans" && (
-              <div className="space-y-3">
+              <section className="space-y-3">
                 <div>
-                  <h2 className="text-lg font-bold text-foreground">Track Order Status</h2>
-                  <p className="text-xs text-muted-foreground">
-                    Enter your phone number below to view recent data purchase records and delivery status.
-                  </p>
+                  <h2 className="font-display text-lg font-bold text-foreground">Track your order</h2>
+                  <p className="text-sm text-muted-foreground">Enter the phone number you bought for to see its delivery status.</p>
                 </div>
                 <TrackOrder />
-              </div>
+              </section>
             )}
 
             {activeTab === "store" && storeInfoPanel}
           </main>
 
-          {activeTab !== "store" && <aside className="hidden lg:sticky lg:top-16 lg:block">{storeInfoPanel}</aside>}
+          {activeTab !== "store" && <aside className="hidden lg:sticky lg:top-[136px] lg:block">{storeInfoPanel}</aside>}
         </div>
 
-        {!isOwner && (
-          <div className="flex justify-center pt-8">
+        <footer className="flex flex-col items-center gap-3 border-t border-border pt-6 text-center">
+          <p className="text-xs text-muted-foreground">
+            {agent.store_name} · Powered by <span className="font-semibold text-foreground">OneGig</span>
+          </p>
+          {!isOwner && (
             <button
               type="button"
               onClick={() => setLoginOpen(true)}
-              className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-widest text-muted-foreground transition-colors hover:text-foreground"
+              className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
             >
-              <Lock className="h-3 w-3" /> Agent Access
+              <Lock className="h-3 w-3" /> Agent sign-in
             </button>
-          </div>
-        )}
+          )}
+        </footer>
       </div>
 
       <CheckoutDialog
